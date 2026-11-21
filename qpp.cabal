@@ -79,6 +79,7 @@ library
       QPP.PrettyPrint.Matrix
       -- Example quantum programs written in HQP:
       Programs.QFT
+      Programs.QFTBalanced
       Programs.MatrixPreparation
       Programs.SparseMatrixPreparation
       Programs.MatrixArithmetic
