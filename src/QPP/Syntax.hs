@@ -79,7 +79,9 @@ class HasQubits o where n_qubits :: o -> Nat -- n_qubits a is the number of qubi
 
 The operators form a Semigroup under composition, so we inherit Haskell's standard composition operator <>. Note that a<>b = a∘b means "first apply b, then a".
 -}
-class (Semigroup o, HasTensorProduct o, HasDirectSum o, HasAdjoint o) => Operator o where
+-- ANCHOR: operator-class
+class (Semigroup o, HasTensorProduct o, HasDirectSum o, HasAdjoint o)
+    => Operator o where
   -- Compose is Haskell's semigroup operator <> with synonym ∘ for math order 
   -- and >: for left-to-right.
   -- Direct sum: UTF ⊕, ASCII <+>
@@ -89,6 +91,7 @@ class (Semigroup o, HasTensorProduct o, HasDirectSum o, HasAdjoint o) => Operato
   (∘),(>:) :: o -> o -> o
   (∘)   = (<>)         -- right-to-left composition (math operator order)
   (>:) a b = b ∘ a   -- left-to-right composition
+-- ANCHOR_END: operator-class
 
 infixr 8 ⊗, <.>
 infixr 7 ⊕, <+>
@@ -116,6 +119,7 @@ type RNG      = [Double]   -- infinite steam in [0,1)
 {-| We define a HilbertSpace typeclass, which we will use for states.
     Tensor product, direct sum, adjoint, and composition are inherited from Operator.
  -}
+-- ANCHOR: hilbertspace-class
 class (Scalar v ~ Complex (Realnum v), Floating (Realnum v), HasTensorProduct v)
     => HilbertSpace v where
   type Realnum v
@@ -130,6 +134,7 @@ class (Scalar v ~ Complex (Realnum v), Floating (Realnum v), HasTensorProduct v)
 
   norm  :: v -> Realnum v     -- Vector 2-norm
   norm x = sqrt(realPart $ inner x x)
+-- ANCHOR_END: hilbertspace-class
 
 infixr 8 .*
 infixr 7 .+, .-
