@@ -29,10 +29,11 @@ module QPP.Semantics.MPS
   , evalOp, evalOpAt
   , dagger
   , approxCfg, compressRange, moveCenterToPhys, bondDimensions, maxBondDimension
+    -- Diagrams of sites and stored states, from "QPP.PrettyPrint.MPS"
+  , DiagramRow(..), showTikZRows, showTikZSites, showTikZMPS, showTikZAutomaton
   ) where
 -- | TODO: 1. Implement "physical" permutation of MPS sites
 ---        2. Optimized multi-qubit rotation and multi-controlled gates
----        3. Visualization tools for MPS
 
 import Data.Complex (Complex(..), conjugate)
 import Data.List (foldl')
@@ -44,6 +45,7 @@ import QPP.Util
 import QPP.Semantics
 import QPP.MPS
 import QPP.MPS.Diagonal
+import QPP.PrettyPrint.MPS (DiagramRow(..), showTikZRows, showTikZSites, showTikZMPS, showTikZAutomaton)
 import QPP.Semantics.Matrix (CMat)
 import qualified Numeric.LinearAlgebra as H
 import GHC.Stack (HasCallStack)

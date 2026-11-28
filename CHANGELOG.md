@@ -2,6 +2,49 @@
 
 ## Unreleased
 
+### The MPS semantics compresses a sum in canonical form
+
+`compressRange`, which `addLocal` runs after it has stacked the sites of two
+states, now makes two sweeps: right to left with exact SVDs, which brings the
+window to canonical form, then left to right with the configured truncation.
+Before, it truncated in a single sweep over sites that were not isometries.
+
+| What | Before | Now |
+|---|---|---|
+| Stored bond dimensions after a sum, a control or a rotation | could exceed what the state needs: `[1,2,2,2,2,1]` for `qft 6` on a basis state | the Schmidt ranks, up to the threshold of the configuration: `[1,1,1,1,1,1]` |
+| A binding `maxBond` | could discard weight the state did not have to lose: squared norm 1/16 for that state under `maxBond = 1` | keeps the largest Schmidt values at each cut; that state loses nothing |
+| `discardedWeight`, `normError` | not the error of the cuts | each cut's discarded weight is its squared error, and `normError` bounds the distance from the exact state |
+| SVDs per sum over a window of w sites | w − 1 | 2(w − 1) |
+| `maxBondDim` of a `Profile` | largest bond dimension left by an SVD | the same; the exact sweep does not count toward it |
+
+States computed without a cap are the same vectors as before. `MPSTest` has
+the new cases and properties; its `entangler` was given two rotations, since
+the old one's state needs only bond dimension 2.
+
+Under `Exact`, every singular value above the machine precision times the
+largest is kept. For a state whose singular values fall off fast, the stored
+bond dimension then depends on where they reach that size: 15 after `qft 24`
+on a product state of superpositions, of which 10 exceed 1e-10 of the
+largest. The exact Schmidt rank of that state is larger still. A
+configuration with a threshold, such as `approxCfg 100000 1e4`, stores 10.
+
+### Diagrams of matrix product states
+
+`QPP.PrettyPrint.MPS` is a new module, re-exported by `QPP.Semantics.MPS`. It
+prints TikZ fragments for the styles in `latex/qpp-tikz.sty`.
+
+| Function | Draws |
+|---|---|
+| `showTikZSites sites` | a list of `Site`s as a tensor diagram: nodes, bonds with their dimensions, physical legs |
+| `showTikZMPS state` | a stored `MPS` with its canonical form (isometries half-filled toward the center) and the logical qubit on each leg |
+| `showTikZAutomaton sites` | the site matrices as a weighted automaton unrolled over the bit string |
+| `showTikZRows cuts rows` | several such rows (`Sites`, `Stored`, `Automaton`) on one grid, with dotted cuts at the given bonds |
+
+The umbrella module `QPP` does not export them. `latex/qpp-tikz.sty` gains the
+styles `qpp/tn/...` and `qpp/au/...` and loads the TikZ library `arrows.meta`.
+The gallery (`make -C latex`) has a page of examples, and the new suite
+`MPSDiagramTest` covers the printer.
+
 ### The state-vector backend is replaced
 
 `QPP.Semantics.Statevector` is a new module with the same backend names
