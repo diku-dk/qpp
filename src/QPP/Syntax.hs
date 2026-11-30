@@ -114,7 +114,7 @@ type RealT = Double  -- Can be replaced by e.g. exact fractions or constructive 
 type ComplexT = Complex RealT
 
 type Outcomes = [Bit]      -- head = most recent
-type RNG      = [Double]   -- infinite steam in [0,1)
+type RNG      = [RealT]    -- infinite stream in [0,1)
 
 {-| We define a HilbertSpace typeclass, which we will use for states.
     Tensor product, direct sum, adjoint, and composition are inherited from Operator.

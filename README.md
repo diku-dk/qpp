@@ -426,7 +426,7 @@ data Step
 
 type Program  = [Step]
 type Outcomes = [Bit]         -- most recent first
-type RNG      = [Double]      -- an infinite stream in [0,1)
+type RNG      = [RealT]       -- an infinite stream in [0,1); RealT = Double
 ```
 
 `Bit` is the type of a classical bit: the literals `0` and `1`, with `+` and
