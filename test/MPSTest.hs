@@ -32,6 +32,7 @@ import Test.Tasty.HUnit
 import Test.Tasty.QuickCheck
 
 import Generators
+import Programs.QFT (qft)
 
 ------------------------------------------------------------------------
 -- Canonical-center validity
@@ -165,11 +166,18 @@ prop_program_oracle (RandProg n prog rs) =
 -- Binding truncation
 ------------------------------------------------------------------------
 
--- | 4-qubit circuit with exact bond dimension 4 at the middle cut: two layers
---   of overlapping two-qubit rotations with incommensurate angles.
+-- | 4-qubit circuit whose state needs bond dimension 4 at the middle cut.
+--   Two layers of overlapping two-qubit rotations with incommensurate angles
+--   give only 2 there: every one of them that touches qubit 3 has Z on it, so
+--   qubit 3 stays in |0⟩, and the suite once took the 4 that a non-canonical
+--   sum left in store for the state's need. The two rotations applied last
+--   reach across the cut, from qubit 0 to 2 and from 1 to 3, with X on
+--   qubit 3.
 entangler :: QOp
 entangler = foldr1 Compose
-  [      R (Tensor X X) (1/3) @> 2
+  [ 1 <@ R (Tensor Y (Tensor (Id 1) X)) (2/9)
+  ,      R (Tensor X (Tensor (Id 1) X)) (1/3) @> 1
+  ,      R (Tensor X X) (1/3) @> 2
   , 1 <@ R (Tensor Y Y) (1/4) @> 1
   , 2 <@ R (Tensor Z Z) (1/5)
   ,      R (Tensor Y X) (2/7) @> 2
@@ -182,10 +190,11 @@ entangledKet c = applyOp entangler ((zerosKet 4) { MPS.cfg = c })
 
 truncTests :: TestTree
 truncTests = testGroup "Binding truncation (approxCfg)"
-  [ testCase "entangler needs bond > 2 exactly" $ do
-      let st = entangledKet MPS.defaultCfg
-      assertBool ("max bond = " ++ show (MPS.maxBondDimension st))
-                 (MPS.maxBondDimension st > 2)
+  [ testCase "entangler needs bond 4 at the middle cut, and 4 is stored" $ do
+      let st    = entangledKet MPS.defaultCfg
+          dense = MS.evalOp entangler H.<> MS.ket [0,0,0,0]
+      length (filter (> 1e-9) (H.toList (H.singularValues (H.reshape 4 (H.flatten dense))))) @?= 4
+      V.toList (MPS.bondDimensions st) @?= [1,2,4,2]
 
   , testCase "Exact matches dense reference" $
       assertClose "entangler" (MS.evalOp entangler H.<> MS.ket [0,0,0,0])
@@ -226,6 +235,91 @@ truncTests = testGroup "Binding truncation (approxCfg)"
                   ++ show (1 - MPS.normError p))
                  (overlap >= 1 - MPS.normError p - 1e-9)
   ]
+
+------------------------------------------------------------------------
+-- Sums are compressed in canonical form
+------------------------------------------------------------------------
+
+-- | The Schmidt ranks of a state at the bonds of its stored chain, from its
+--   dense vector. Bond k separates the logical qubits that sites 0..k-1 hold
+--   from the others.
+schmidtRanks :: MPS.MPS -> [Int]
+schmidtRanks st = [ rank k | k <- [1 .. n-1] ]
+  where
+    n       = V.length (MPS.sites st)
+    amps    = H.toList (H.flatten (MPS.mpsToDenseVec st))
+    held    = V.toList (MPS.phys2log st)
+    bit i q = (i `div` 2^(n-1-q)) `mod` 2
+    index i = foldl (\acc q -> 2*acc + bit i q) 0
+    rank k  =
+      let m  = H.assoc (2^k, 2^(n-k)) 0
+                 [ ((index i (take k held), index i (drop k held)), a) | (i, a) <- zip [0 :: Int ..] amps ]
+          sv = H.toList (H.singularValues (m :: CMat))
+      in length (filter (> 1e-8 * maximum (1e-300 : sv)) sv)
+
+storedBonds :: MPS.MPS -> [Int]
+storedBonds = drop 1 . V.toList . MPS.bondDimensions
+
+-- | A cap far above any bond dimension here, and a relative threshold of
+--   about 1e-12 in place of the machine precision of `Exact`: rounding
+--   leaves singular values of that size, which `Exact` may keep.
+roundedCfg :: MPS.EvalCfg
+roundedCfg = MPS.approxCfg 64 1e4
+
+basis6 :: [Bit]
+basis6 = [1,0,1,1,0,1]
+
+ghzState, wState :: Int -> MPS.MPS
+ghzState n = applyOp (foldr1 Compose ([k <@ C X @> (n-2-k) | k <- [n-2, n-3 .. 0]] ++ [H @> (n-1)])) (zerosKet n)
+wState n = (1 / sqrt (fromIntegral n)) .* foldr1 (.+)
+  [ MPS.ket [ if j == k then 1 else 0 | j <- [0 .. n-1] ] | k <- [0 .. n-1] ]
+
+-- | `addLocal` stacks the sites of two states, and the stacked sites are not
+--   isometries. `compressRange` once swept over them once, truncating as it
+--   went: the stored bond dimensions were above the Schmidt ranks, and a
+--   cap discarded weight that the state did not have to lose.
+canonicalSumTests :: TestTree
+canonicalSumTests = testGroup "A sum is compressed in canonical form"
+  [ testCase "the Fourier transform of a basis state is stored as a product state" $
+      V.toList (MPS.bondDimensions (applyOp (qft 6) (MPS.ket basis6))) @?= replicate 6 1
+  , testCase "maxBond 1 discards nothing of it" $ do
+      let (st, p) = MPS.applyProfiled (MPS.evalOp (qft 6)) ((MPS.ket basis6) { MPS.cfg = MPS.approxCfg 1 1 })
+      assertBool ("discardedWeight = " ++ show (MPS.discardedWeight p)) (MPS.discardedWeight p < 1e-20)
+      assertBool ("norm = " ++ show (norm st)) (abs (norm st - 1) < 1e-9)
+      assertClose "qft 6" (MS.evalOp (qft 6) H.<> MS.ket basis6) (MPS.mpsToDenseVec st)
+  , testCase "a sum of basis states is stored with its Schmidt ranks" $
+      V.toList (MPS.bondDimensions (wState 6)) @?= [1,2,2,2,2,2]
+  , testCase "a GHZ state keeps bond dimension 2 through the Fourier transform" $
+      V.toList (MPS.bondDimensions (applyOp (qft 8) (ghzState 8))) @?= [1,2,2,2,2,2,2,2]
+  , testCase "a W state through the Fourier transform is stored with its Schmidt ranks" $ do
+      let st = applyOp (qft 8) ((wState 8) { MPS.cfg = roundedCfg })
+      storedBonds st @?= schmidtRanks st
+      assertBool ("stored " ++ show (storedBonds st)) (maximum (storedBonds st) > 2)
+  ]
+
+-- | After any operator on a basis state, every stored bond dimension is the
+--   Schmidt rank of the state at that bond.
+prop_stored_bonds_are_schmidt_ranks :: RandomQOp -> Property
+prop_stored_bonds_are_schmidt_ranks (RandomQOp n op) =
+  let st = applyOp op ((zerosKet n) { MPS.cfg = roundedCfg })
+  in storedBonds st === schmidtRanks st
+
+prop_stored_bonds_after_two_ops :: OpPair -> Property
+prop_stored_bonds_after_two_ops (OpPair n a b) =
+  let st = applyOp b (applyOp a ((zerosKet n) { MPS.cfg = roundedCfg }))
+  in storedBonds st === schmidtRanks st
+
+-- | Under a cap, the distance from the exact state is at most the profile's
+--   `normError`: every cut is made in canonical form, so the square root of
+--   its discarded weight is the distance it adds.
+prop_trunc_error_bounded :: RandomQOp -> Property
+prop_trunc_error_bounded (RandomQOp n op) =
+  forAll (elements [1, 2]) $ \chi ->
+    let (st, p) = MPS.applyProfiled (MPS.evalOp op) ((zerosKet n) { MPS.cfg = MPS.approxCfg chi 1 })
+        exact   = MPS.mpsToDenseVec (applyOp op (zerosKet n))
+        err     = H.norm_2 (H.flatten (exact - MPS.mpsToDenseVec st))
+    in counterexample ("distance = " ++ show err ++ ", profile = " ++ show p)
+         (err <= MPS.normError p + 1e-9)
 
 -- | Random ops under a binding bond cap: must not crash, must respect the cap
 --   both in the state and in the reported profile.
@@ -326,7 +420,12 @@ main = defaultMain $ testGroup "MPSTest"
       [ testProperty "same RNG ⇒ same outcomes + same state" prop_program_oracle ]
   , truncTests
   , qcOpts $ testGroup "Truncation properties"
-      [ testProperty "bond ≤ maxBond under binding cap" prop_trunc_bond_capped ]
+      [ testProperty "bond ≤ maxBond under binding cap" prop_trunc_bond_capped
+      , testProperty "distance from the exact state ≤ normError" prop_trunc_error_bounded ]
+  , canonicalSumTests
+  , qcOpts $ testGroup "Stored bond dimensions"
+      [ testProperty "are the Schmidt ranks after a random op" prop_stored_bonds_are_schmidt_ranks
+      , testProperty "are the Schmidt ranks after two ops"     prop_stored_bonds_after_two_ops ]
   , profileTests
   , qcOpts $ testGroup "Profiling properties"
       [ testProperty "profiled state ≡ plain state"     prop_profiled_matches_plain

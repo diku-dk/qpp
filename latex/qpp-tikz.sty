@@ -1,8 +1,9 @@
 \NeedsTeXFormat{LaTeX2e}
-\ProvidesPackage{qpp-tikz}[2026/10/17 QPP operator syntax trees]
+\ProvidesPackage{qpp-tikz}[2026/11/27 QPP operator syntax trees and tensor diagrams]
 \RequirePackage{amsmath}
 \RequirePackage{forest}
 \useforestlibrary{edges}
+\usetikzlibrary{arrows.meta}
 
 \definecolor{qppInk}{HTML}{28384A}
 \definecolor{qppBlue}{HTML}{356AA0}
@@ -50,4 +51,39 @@
   qpp/rotation/.style={qpp/accent=qppViolet},
   qpp/control/.style={qpp/accent=qppAmber},
   qpp/adjoint/.style={qpp/accent=qppViolet}
+}
+
+% Tensor diagrams of matrix product states (QPP.PrettyPrint.MPS). The printer
+% places every node on a grid of sites and bonds; qpp/tn/picture sets its two
+% units. A half-filled node is an isometry whose filled half faces the
+% orthogonality center, and the filled node is the center.
+\tikzset{
+  qpp/tn/picture/.style={x=20mm, y=10mm},
+  qpp/tn/site/.style={circle, draw=qppInk!75, text=qppInk, fill=qppBlue!12,
+    line width=.6pt, minimum size=7.5mm, inner sep=0pt, font=\small},
+  qpp/tn/left isometry/.style={qpp/tn/site, fill=white, path picture={
+    \fill[qppBlue!40] (path picture bounding box.north) rectangle (path picture bounding box.south east);}},
+  qpp/tn/right isometry/.style={qpp/tn/site, fill=white, path picture={
+    \fill[qppBlue!40] (path picture bounding box.north west) rectangle (path picture bounding box.south);}},
+  qpp/tn/center/.style={qpp/tn/site, fill=qppBlue!40},
+  qpp/tn/scalar/.style={qpp/tn/site, rectangle, rounded corners=1.5pt,
+    minimum size=5.5mm, inner sep=2.5pt, font=\scriptsize},
+  qpp/tn/bond/.style={draw=qppInk!85, line width=.8pt},
+  qpp/tn/leg/.style={qpp/tn/bond},
+  qpp/tn/dimension/.style={font=\scriptsize, text=black!55, inner sep=1.5pt},
+  qpp/tn/index/.style={font=\scriptsize, text=qppBlue!85!black, inner sep=1.5pt},
+  qpp/tn/cut/.style={draw=qppAmber, line width=.8pt, densely dotted},
+  % The same sites as an automaton unrolled over the bit string: a column of
+  % automaton states at every bond and an arrow for every nonzero entry.
+  qpp/au/state/.style={circle, draw=qppInk!75, fill=white, line width=.6pt,
+    minimum size=2.4mm, inner sep=0pt},
+  qpp/au/accepting/.style={double, double distance=.8pt},
+  qpp/au/step/.style={draw=qppInk!85, line width=.5pt, -{Latex[length=1.7mm]}},
+  qpp/au/start/.style={qpp/au/step},
+  qpp/au/bit/.style={font=\scriptsize, text=qppInk, fill=white, inner sep=1pt},
+  qpp/au/near source/.style={pos=.35},
+  qpp/au/near target/.style={pos=.6},
+  qpp/au/upper/.style={bend left=18},
+  qpp/au/lower/.style={bend right=18},
+  qpp/au/name/.style={font=\scriptsize\ttfamily, text=qppInk, inner sep=1.5pt}
 }

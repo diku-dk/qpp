@@ -76,6 +76,7 @@ library
       QPP.PrettyPrint.QCirc
       QPP.PrettyPrint.Tree
       QPP.PrettyPrint.TikZ
+      QPP.PrettyPrint.MPS
       QPP.PrettyPrint.Matrix
       -- Example quantum programs written in HQP:
       Programs.QFT
@@ -356,6 +357,14 @@ test-suite TikZTest
   import: test-common
   type: exitcode-stdio-1.0
   main-is: TikZTest.hs
+
+test-suite MPSDiagramTest
+  import: test-common
+  type: exitcode-stdio-1.0
+  build-depends:
+    vector
+  main-is: MPSDiagramTest.hs
+  other-modules: Generators
 
 test-suite TreeTest
   import: test-common

@@ -413,12 +413,38 @@ moveCenterToPhys p0 = go mempty where
     | otherwise          = (m, acc)
   step acc (m', p) = go (acc <> p) m'
 
+-- | Compress the bonds inside a window of sites and leave the orthogonality
+--   center at its right end. The sites left of the window must be left
+--   isometries and the sites right of it right isometries; the sites of the
+--   window may be anything, as they are after `addLocal` has stacked the
+--   sites of two states.
+--
+--   Two sweeps. The first goes right to left with exact SVDs: it makes sites
+--   l+1..r right isometries and site l the center. From then on the two-site
+--   SVD at a bond has the state's Schmidt values at that bond. The second
+--   sweep goes left to right with the configured truncation, so that it
+--   keeps the largest Schmidt values and its discarded weight is the squared
+--   error of each cut.
+--
+--   A single truncating sweep over the stacked sites cuts against bases that
+--   are not orthonormal. It leaves bond dimensions the state does not need,
+--   and under `maxBond` it can discard most of a state that fits the bound:
+--   the Fourier transform of a basis state under `maxBond = 1` lost 15/16 of
+--   its norm at six qubits.
 compressRange :: Interval -> MPS -> (MPS, Profile)
 compressRange (Ival l r) m
   | r <= l    = (m, mempty)
-  | otherwise = foldl' (\(acc, p) j -> let (acc', p') = moveRight j acc
-                                       in (acc', p <> p'))
-                       (m, mempty) [l..r-1]
+  | otherwise =
+      let exact           = (cfg m) { trunc = Exact }
+          (canon, pCanon) = sweep moveLeft  [r, r-1 .. l+1] (m { cfg = exact })
+          (out, pCut)     = sweep moveRight [l .. r-1]      (canon { cfg = cfg m })
+          -- `maxBondDim` stays the largest bond dimension that a truncating
+          -- SVD left, which a cap bounds. The first sweep cuts nothing and
+          -- counts as SVD work only.
+      in (out, pCanon { maxBondDim = 0 } <> pCut)
+  where
+    sweep move js m0 =
+      foldl' (\(acc, p) j -> let (acc', p') = move j acc in (acc', p <> p')) (m0, mempty) js
 
 -- local 1-qubit gate on a physical site: A'_s = sum_t U_{s,t} A_t
 type Gate1 = (ComplexT,ComplexT,ComplexT,ComplexT) -- (u00,u01,u10,u11)

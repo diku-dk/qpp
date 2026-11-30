@@ -331,6 +331,55 @@ and a TeX installation with Forest and quantikz). The gallery source is
 `latex/operator-diagrams.tex`. Large terms retain their full structure;
 they may need a larger page or explicit decomposition for presentation.
 
+### TikZ diagrams of matrix product states
+
+`QPP.PrettyPrint.MPS`, re-exported by `QPP.Semantics.MPS`, draws the sites of
+a matrix product state. The fragments use the same `latex/qpp-tikz.sty`.
+
+```haskell
+import qualified QPP.Semantics.MPS as MPS
+
+state = MPS.apply (MPS.evalOp (qft 4)) (MPS.ket [1,0,1,1])
+writeFile "stored.tex"   (MPS.showTikZMPS state)
+writeFile "unrolled.tex" (MPS.showTikZRows [2]
+  [ MPS.Automaton [["Fresh"], ["All 0", "All 1"]] sites   -- sites :: [MPS.Site]
+  , MPS.Sites "A" sites ])
+```
+
+A diagram is a stack of rows on one grid: site `j` at horizontal position `j`
+and bond `k`, between sites `k-1` and `k`, at `k - 1/2`. `showTikZRows` takes
+the bonds to cut and the rows from top to bottom; `showTikZSites`,
+`showTikZMPS` and `showTikZAutomaton` draw one row without cuts.
+
+| Row | Drawing |
+|---|---|
+| `Sites name sites` | A tensor diagram: a node per site labelled `name_j`, a bond to the next site with its dimension, and a physical leg downwards labelled with its bit `b_j`. A bond of dimension 1 is not drawn. |
+| `Stored state` | The same for a state of the MPS semantics, with its canonical form: a half-filled node is an isometry, its filled half faces the orthogonality center, and the center is filled. Each leg names the bit of the logical qubit its site holds (`phys2log`), so a `Permute` shows as reordered labels. A scalar other than 1 is a node without legs. |
+| `Automaton names sites` | The site matrices as a weighted automaton unrolled over the bit string: a column of `D_k` automaton states at bond `k`, and for each nonzero entry `(r, c)` of the matrix of bit `b` at site `j` an arrow labelled `b` from state `r` of bond `j` to state `c` of bond `j+1`. An entry other than 1 follows the bit after a colon. `names` gives LaTeX text for the states of each bond, and may be shorter than the chain. |
+
+A cut is a dotted line at a bond through all rows: it crosses as many
+automaton states as the bond has dimensions. The tensor diagrams follow the
+conventions of Rakhshan and Rabusseau, *Tensor Cookbook: Mastering Tensors
+through Diagrams* (arXiv:2605.16610), in a fixed layout, and do not depend on
+the entries of the matrices. The automaton does: it draws entries above
+`1e-9` in magnitude, and labels a number that is a small fraction, a square
+root of one, or such a number times a phase `e^{iπp/q}` in that form.
+
+Styles are `qpp/tn/picture` (the two grid units), `qpp/tn/site`,
+`qpp/tn/left isometry`, `qpp/tn/right isometry`, `qpp/tn/center`,
+`qpp/tn/scalar`, `qpp/tn/bond`, `qpp/tn/leg`, `qpp/tn/dimension`,
+`qpp/tn/index` and `qpp/tn/cut`, and for the automaton `qpp/au/state`,
+`qpp/au/accepting`, `qpp/au/start`, `qpp/au/step`, `qpp/au/bit` and
+`qpp/au/name`. A wide chain fits a page by a narrower grid:
+`\tikzset{qpp/tn/picture/.append style={x=12mm}}`. The printer sets
+coordinates on the grid and names styles; it sets no color, width or font.
+`cabal run TikZOperators` writes examples to `output/tikz/mps-*.tex`, and the
+gallery has a page of them.
+
+[src/QPP/PrettyPrint/MPS/README.md](src/QPP/PrettyPrint/MPS/README.md) has the
+full description: how to read each drawing, the node names for notes on a
+diagram, the format of the numbers, and what the printer does not check.
+
 ### Type-checking
 
 `typeCheck`, exported by `QPP` and `QPP.TypeCheck`, checks a `QOp` and returns
