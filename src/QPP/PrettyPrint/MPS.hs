@@ -115,7 +115,8 @@ drawRow :: [Int] -> Int -> DiagramRow -> Drawn
 drawRow cuts i row = case row of
   Automaton names ss -> drawAutomaton prefix names ss
   Sites name ss      -> drawChain cuts prefix siteStyle bit (bondDims "Sites" ss) Nothing
-    where siteStyle j = ("qpp/tn/site", "$" ++ name ++ "_{" ++ show j ++ "}$")
+    where siteStyle j = ("qpp/tn/site, qpp/tn/site " ++ show j ++ "/.try",
+                         "$" ++ name ++ "_{" ++ show j ++ "}$")
   Stored m           -> drawChain cuts prefix style leg (bondDims "Stored" ss) factor
     where
       ss = V.toList (sites m)

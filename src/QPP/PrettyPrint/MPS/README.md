@@ -248,6 +248,30 @@ and the document can change them with `/.append style`.
 | `qpp/au/upper`, `qpp/au/lower` | the two arrows between one pair of states | bent 18° |
 | `qpp/au/name` | the name of an automaton state | small, typewriter |
 
+Set the MPS palette with `qpp/mps colors` after loading `qpp-tikz`. Each
+value accepts an xcolor name or mix. The preamble sets document-wide colors.
+A TeX group around the setting and the fragment limits it to one figure.
+
+```latex
+\tikzset{
+  qpp/mps colors={site=red!20, left isometry=red!40,
+                  right isometry=blue!35, center=violet!50, cut=orange},
+  qpp/tn/site 2/.style={fill=blue!20}
+}
+```
+
+In a `Sites` row the numbered style overrides the ordinary site style at
+that position, counting from zero. The example makes the third site blue.
+
+| Palette key | Marks it colors |
+|---|---|
+| `site` | Ordinary sites and scalar boxes |
+| `canonical` | Filled halves of both isometries and the center. Set `left isometry`, `right isometry` or `center` to override one. |
+| `background` | Open halves of isometries, automaton states, the gap in the accepting ring, and the ground behind arrow labels. Set `state` to override the state fill. |
+| `outline`, `text` | Node outlines and ordinary label text, respectively |
+| `bond` | Bonds, physical legs and automaton arrows. Set `transition` to override the arrows. |
+| `dimension`, `index`, `cut` | Bond dimensions, physical bit labels and dotted cuts, respectively |
+
 **Size.** A chain of `n` sites is about `n` units wide. Change the units for
 one diagram inside a group:
 

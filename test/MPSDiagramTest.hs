@@ -94,9 +94,9 @@ tensorDiagrams :: TestTree
 tensorDiagrams = testGroup "Sites"
   [ testCase "Three GHZ sites: nodes, bonds with dimensions, legs with bits" $
       statements (MPS.showTikZSites (ghzSites 3)) @?=
-        [ "\\node[qpp/tn/site] (r0t0) at (0,0) {$A_{0}$};"
-        , "\\node[qpp/tn/site] (r0t1) at (1,0) {$A_{1}$};"
-        , "\\node[qpp/tn/site] (r0t2) at (2,0) {$A_{2}$};"
+        [ "\\node[qpp/tn/site, qpp/tn/site 0/.try] (r0t0) at (0,0) {$A_{0}$};"
+        , "\\node[qpp/tn/site, qpp/tn/site 1/.try] (r0t1) at (1,0) {$A_{1}$};"
+        , "\\node[qpp/tn/site, qpp/tn/site 2/.try] (r0t2) at (2,0) {$A_{2}$};"
         , "\\draw[qpp/tn/bond] (r0t0) -- node[qpp/tn/dimension, above] {$2$} (r0t1);"
         , "\\draw[qpp/tn/bond] (r0t1) -- node[qpp/tn/dimension, above] {$2$} (r0t2);"
         , "\\draw[qpp/tn/leg] (r0t0) -- (0,-0.9) node[qpp/tn/index, below] {$b_{0}$};"
@@ -222,7 +222,7 @@ stacks = testGroup "Rows"
       let tex = MPS.showTikZRows [] [MPS.Automaton [] (ghzSites 3), MPS.Sites "A" (ghzSites 3), MPS.Stored (run (ghz 3) [0,0,0])]
       filter ("\\begin{scope}" `isPrefixOf`) (statements tex) @?=
         ["\\begin{scope}[shift={(0,-2.3)}]", "\\begin{scope}[shift={(0,-4.9)}]"]
-      contains tex "\\node[qpp/tn/site] (r1t2) at (2,0) {$A_{2}$};"
+      contains tex "\\node[qpp/tn/site, qpp/tn/site 2/.try] (r1t2) at (2,0) {$A_{2}$};"
       contains tex "\\node[qpp/tn/center] (r2t2) at (2,0) {};"
   , testCase "A cut runs through all rows at its bond" $ do
       let tex = MPS.showTikZRows [1, 2] [MPS.Automaton [] (ghzSites 3), MPS.Sites "A" (ghzSites 3)]

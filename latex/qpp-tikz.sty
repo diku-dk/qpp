@@ -1,5 +1,5 @@
 \NeedsTeXFormat{LaTeX2e}
-\ProvidesPackage{qpp-tikz}[2026/11/27 QPP operator syntax trees and tensor diagrams]
+\ProvidesPackage{qpp-tikz}[2026/11/30 QPP operator syntax trees and tensor diagrams]
 \RequirePackage{amsmath}
 \RequirePackage{forest}
 \useforestlibrary{edges}
@@ -57,33 +57,52 @@
 % places every node on a grid of sites and bonds; qpp/tn/picture sets its two
 % units. A half-filled node is an isometry whose filled half faces the
 % orthogonality center, and the filled node is the center.
+\newcommand*{\qpp@mpscolor}[1]{\pgfkeysvalueof{/tikz/qpp/mps colors/#1}}
+\tikzset{
+  qpp/mps colors/.code={\pgfqkeys{/tikz/qpp/mps colors}{#1}},
+  qpp/mps colors/.cd,
+  site/.initial=qppBlue!12,
+  canonical/.initial=qppBlue!40,
+  left isometry/.initial=\qpp@mpscolor{canonical},
+  right isometry/.initial=\qpp@mpscolor{canonical},
+  center/.initial=\qpp@mpscolor{canonical},
+  background/.initial=white,
+  outline/.initial=qppInk!75,
+  text/.initial=qppInk,
+  bond/.initial=qppInk!85,
+  dimension/.initial=black!55,
+  index/.initial=qppBlue!85!black,
+  cut/.initial=qppAmber,
+  state/.initial=\qpp@mpscolor{background},
+  transition/.initial=\qpp@mpscolor{bond}
+}
 \tikzset{
   qpp/tn/picture/.style={x=20mm, y=10mm},
-  qpp/tn/site/.style={circle, draw=qppInk!75, text=qppInk, fill=qppBlue!12,
+  qpp/tn/site/.style={circle, draw=\qpp@mpscolor{outline}, text=\qpp@mpscolor{text}, fill=\qpp@mpscolor{site},
     line width=.6pt, minimum size=7.5mm, inner sep=0pt, font=\small},
-  qpp/tn/left isometry/.style={qpp/tn/site, fill=white, path picture={
-    \fill[qppBlue!40] (path picture bounding box.north) rectangle (path picture bounding box.south east);}},
-  qpp/tn/right isometry/.style={qpp/tn/site, fill=white, path picture={
-    \fill[qppBlue!40] (path picture bounding box.north west) rectangle (path picture bounding box.south);}},
-  qpp/tn/center/.style={qpp/tn/site, fill=qppBlue!40},
+  qpp/tn/left isometry/.style={qpp/tn/site, fill=\qpp@mpscolor{background}, path picture={
+    \fill[fill=\qpp@mpscolor{left isometry}] (path picture bounding box.north) rectangle (path picture bounding box.south east);}},
+  qpp/tn/right isometry/.style={qpp/tn/site, fill=\qpp@mpscolor{background}, path picture={
+    \fill[fill=\qpp@mpscolor{right isometry}] (path picture bounding box.north west) rectangle (path picture bounding box.south);}},
+  qpp/tn/center/.style={qpp/tn/site, fill=\qpp@mpscolor{center}},
   qpp/tn/scalar/.style={qpp/tn/site, rectangle, rounded corners=1.5pt,
     minimum size=5.5mm, inner sep=2.5pt, font=\scriptsize},
-  qpp/tn/bond/.style={draw=qppInk!85, line width=.8pt},
+  qpp/tn/bond/.style={draw=\qpp@mpscolor{bond}, line width=.8pt},
   qpp/tn/leg/.style={qpp/tn/bond},
-  qpp/tn/dimension/.style={font=\scriptsize, text=black!55, inner sep=1.5pt},
-  qpp/tn/index/.style={font=\scriptsize, text=qppBlue!85!black, inner sep=1.5pt},
-  qpp/tn/cut/.style={draw=qppAmber, line width=.8pt, densely dotted},
+  qpp/tn/dimension/.style={font=\scriptsize, text=\qpp@mpscolor{dimension}, inner sep=1.5pt},
+  qpp/tn/index/.style={font=\scriptsize, text=\qpp@mpscolor{index}, inner sep=1.5pt},
+  qpp/tn/cut/.style={draw=\qpp@mpscolor{cut}, line width=.8pt, densely dotted},
   % The same sites as an automaton unrolled over the bit string: a column of
   % automaton states at every bond and an arrow for every nonzero entry.
-  qpp/au/state/.style={circle, draw=qppInk!75, fill=white, line width=.6pt,
+  qpp/au/state/.style={circle, draw=\qpp@mpscolor{outline}, fill=\qpp@mpscolor{state}, line width=.6pt,
     minimum size=2.4mm, inner sep=0pt},
-  qpp/au/accepting/.style={double, double distance=.8pt},
-  qpp/au/step/.style={draw=qppInk!85, line width=.5pt, -{Latex[length=1.7mm]}},
+  qpp/au/accepting/.style={double=\qpp@mpscolor{background}, double distance=.8pt},
+  qpp/au/step/.style={draw=\qpp@mpscolor{transition}, line width=.5pt, -{Latex[length=1.7mm]}},
   qpp/au/start/.style={qpp/au/step},
-  qpp/au/bit/.style={font=\scriptsize, text=qppInk, fill=white, inner sep=1pt},
+  qpp/au/bit/.style={font=\scriptsize, text=\qpp@mpscolor{text}, fill=\qpp@mpscolor{background}, inner sep=1pt},
   qpp/au/near source/.style={pos=.35},
   qpp/au/near target/.style={pos=.6},
   qpp/au/upper/.style={bend left=18},
   qpp/au/lower/.style={bend right=18},
-  qpp/au/name/.style={font=\scriptsize\ttfamily, text=qppInk, inner sep=1.5pt}
+  qpp/au/name/.style={font=\scriptsize\ttfamily, text=\qpp@mpscolor{text}, inner sep=1.5pt}
 }

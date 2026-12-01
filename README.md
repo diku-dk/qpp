@@ -365,6 +365,9 @@ the entries of the matrices. The automaton does: it draws entries above
 `1e-9` in magnitude, and labels a number that is a small fraction, a square
 root of one, or such a number times a phase `e^{iπp/q}` in that form.
 
+Set the MPS colors in the document preamble with, for example,
+`\tikzset{qpp/mps colors={site=red!20, canonical=blue!40, cut=orange}}`.
+
 Styles are `qpp/tn/picture` (the two grid units), `qpp/tn/site`,
 `qpp/tn/left isometry`, `qpp/tn/right isometry`, `qpp/tn/center`,
 `qpp/tn/scalar`, `qpp/tn/bond`, `qpp/tn/leg`, `qpp/tn/dimension`,
