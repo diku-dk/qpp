@@ -78,10 +78,10 @@ applyOp :: QOp -> CMat -> CMat
 applyOp e ψ | rows ψ /= 2 ^ op_qubits e = wrongSize (op_qubits e) ψ
 applyOp e ψ = case e of
     Id _          -> ψ
-    Phase θ       -> scale (cisPi θ) ψ
+    Phase θ       -> scale (cis (piRadians θ)) ψ
     Permute ks    -> ψ ? map (sourceRow ks) [0 .. rows ψ - 1]
     R u θ         -> scale (cos a :+ 0) ψ - scale (0 :+ sin a) (applyOp u ψ)
-      where a = halfPiRadians θ
+      where a = piRadians (θ / 2)
     C u           -> ψ0 `above` applyOp u ψ1
     DirectSum u v -> applyOp u ψ0 `above` applyOp v ψ1
     Compose u v   -> applyOp u (applyOp v ψ)

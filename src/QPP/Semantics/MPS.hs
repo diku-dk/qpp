@@ -35,7 +35,7 @@ module QPP.Semantics.MPS
 -- | TODO: 1. Implement "physical" permutation of MPS sites
 ---        2. Optimized multi-qubit rotation and multi-controlled gates
 
-import Data.Complex (Complex(..), conjugate)
+import Data.Complex (Complex(..), cis, conjugate)
 import Data.List (foldl')
 import Data.Vector ((!))
 import qualified Data.Set as S
@@ -73,7 +73,7 @@ pauliGate = \case
 --   Nothing for any other axis (handled by the general LCU path).
 pauliRotGate :: QOp -> Rational -> Maybe Gate1
 pauliRotGate axis θ =
-  let t  = halfPiRadians θ
+  let t  = piRadians (θ / 2)
       c  = cos t :+ 0
       s  = sin t
       is = 0 :+ s
@@ -88,7 +88,7 @@ pauliRotGate axis θ =
 axisPaulis :: Int -> QOp -> (ComplexT, [QOp])
 axisPaulis n op = case op of
   Id m      -> (1, replicate m (Id 1))
-  Phase q   -> (cisPi q, replicate n (Id 1))
+  Phase q   -> (cis (piRadians q), replicate n (Id 1))
   X         -> (1, [X])
   Y         -> (1, [Y])
   Z         -> (1, [Z])
@@ -160,7 +160,7 @@ evalOp op = OpT (op_qubits op) (runWriter . evalOpAt 0 op)
 evalOpAt :: HasCallStack => Int -> QOp -> MPS -> Writer Profile MPS
 evalOpAt base op st = case op of
   Id _      -> pure st
-  Phase q   -> pure ((cisPi q) .* st)
+  Phase q   -> pure (cis (piRadians q) .* st)
   Permute π -> pure (applyPermute base π st)
   X  -> pure (apply1Logical base 0 (pauliGate X) st)
   Y  -> pure (apply1Logical base 0 (pauliGate Y) st)
@@ -184,7 +184,7 @@ evalOpAt base op st = case op of
     -- diagonal-core structure intact.
     | Just g <- pauliRotGate axis θ -> pure (apply1Logical base 0 g st)
     | otherwise ->
-        let t = halfPiRadians θ
+        let t = piRadians (θ / 2)
             (phi, pst, iSupp) = applyPauliString base axis st
             -- The axis is A = φ·P with P a bare Pauli string. A rotation axis is
             -- Hermitian (φ = ±1), so A² = I and exp(−it·A) = cos t·I − i·sin t·A.

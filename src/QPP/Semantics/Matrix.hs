@@ -58,7 +58,7 @@ evalOp :: QOp -> CMat
 evalOp op = case op of
   Id n -> ident (2^n)
 
-  Phase q -> scalar (cisPi q)
+  Phase q -> scalar (cis (piRadians q))
 
   X -> (2 >< 2) [0,1,
                  1,0]
@@ -81,7 +81,7 @@ evalOp op = case op of
   -- exp(-iπq/2·A) = cos(πq/2)·I - i·sin(πq/2)·A. No matrix exponential is needed.
   R axis q ->
       let mat = evalOp axis
-          t   = halfPiRadians q
+          t   = piRadians (q / 2)
       in
           (cos t :+ 0) .* ident (rows mat) .- (0 :+ sin t) .* mat
 

@@ -42,7 +42,6 @@ module QPP.Semantics where
 
 import QPP.Syntax
 import Data.Array(accumArray,elems)
-import Data.Complex (Complex(..))
 import Data.List (foldl')
 
 
@@ -64,9 +63,9 @@ tol = 1e-12
 -- Angles
 --------------------------------------------------------------------------------
 
--- | The angle πq in radians, for the rational q of a `Phase q` or, halved, of
---   an `R a q`. Every backend converts its angles here, so that they agree to
---   the last bit.
+-- | The angle πq in radians. Every backend converts its angles here, so that
+--   they agree to the last bit: `Phase q` is the scalar `cis (piRadians q)`,
+--   and `R a q` has the angle `piRadians (q / 2)`.
 --
 --   q is reduced modulo 2 as a `Rational` before the conversion. The product
 --   of π with a large `Double` is rounded to the spacing of `Double` at that
@@ -75,15 +74,6 @@ tol = 1e-12
 --   stands.
 piRadians :: Rational -> RealT
 piRadians q = pi * fromRational (q - 2 * fromInteger (truncate (q / 2)))
-
--- | e^{iπq}, the scalar of `Phase q`.
-cisPi :: Rational -> ComplexT
-cisPi q = let t = piRadians q in cos t :+ sin t
-
--- | πq/2 in radians, the angle t of `R a q` = cos t · I − i sin t · a. It has
---   the period 4 in q.
-halfPiRadians :: Rational -> RealT
-halfPiRadians q = piRadians (q / 2)
 
 
 --------------------------------------------------------------------------------
