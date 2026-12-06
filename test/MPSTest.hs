@@ -33,6 +33,8 @@ import Test.Tasty.QuickCheck
 
 import Generators
 import Programs.QFT (qft)
+import Programs.QuantumAdder (addConstant)
+import QPP.Util (toBits')
 
 ------------------------------------------------------------------------
 -- Canonical-center validity
@@ -234,6 +236,23 @@ truncTests = testGroup "Binding truncation (approxCfg)"
       assertBool ("overlap = " ++ show overlap ++ " < 1 - normError = "
                   ++ show (1 - MPS.normError p))
                  (overlap >= 1 - MPS.normError p - 1e-9)
+
+  , testCase "the discarded weight of c·ψ is |c|² times that of ψ" $ do
+      -- A move of the center across the middle cut truncates bond dimension
+      -- 4 to 2. The state is `scalar` times what its sites hold, so the
+      -- weight that the cut discards from the state carries |scalar|².
+      let st       = (entangledKet MPS.defaultCfg) { MPS.cfg = MPS.approxCfg 2 1e-12 }
+          far      = if MPS.center_site st >= 2 then 0 else 3
+          cut s    = snd (MPS.moveCenterToPhys far s)
+          (p1, p3) = (cut st, cut (3 .* st))
+      assertBool ("discardedWeight = " ++ show (MPS.discardedWeight p1))
+                 (MPS.discardedWeight p1 > 1e-6)
+      assertBool ("discardedWeight " ++ show (MPS.discardedWeight p3)
+                  ++ " against 9 × " ++ show (MPS.discardedWeight p1))
+                 (abs (MPS.discardedWeight p3 - 9 * MPS.discardedWeight p1) < 1e-9)
+      assertBool ("normError " ++ show (MPS.normError p3)
+                  ++ " against 3 × " ++ show (MPS.normError p1))
+                 (abs (MPS.normError p3 - 3 * MPS.normError p1) < 1e-9)
   ]
 
 ------------------------------------------------------------------------
@@ -295,6 +314,39 @@ canonicalSumTests = testGroup "A sum is compressed in canonical form"
       let st = applyOp (qft 8) ((wState 8) { MPS.cfg = roundedCfg })
       storedBonds st @?= schmidtRanks st
       assertBool ("stored " ++ show (storedBonds st)) (maximum (storedBonds st) > 2)
+  , testCase "the adder keeps a sum of three basis states at bond dimension 3" $ do
+      -- Every state of this run is a sum of three product states. The
+      -- rounding of its 6076 decompositions leaves singular values of about
+      -- 1e-14, above the machine precision, which the default configuration
+      -- must not keep. The constant is large: its phase gates have angles up
+      -- to 98765432 π, which are exact only when reduced modulo 2.
+      let n        = 32
+          a        = 98765432 :: Integer
+          xs       = [12345678, 9101112, 13141516] :: [Integer]
+          number x = MPS.ket (toBits' n x)
+          sumOf ys = (1 / sqrt 3) .* foldr1 (.+) (map number ys)
+          (st, p)  = MPS.applyProfiled (MPS.evalOp (addConstant n a)) (sumOf xs)
+      assertBool ("maxBondDim = " ++ show (MPS.maxBondDim p)) (MPS.maxBondDim p <= 3)
+      assertBool ("stored " ++ show (storedBonds st)) (maximum (storedBonds st) <= 3)
+      let off = H.magnitude (inner (sumOf (map (+ a) xs)) st - 1)
+      assertBool ("the three sums, off by " ++ show off) (off < 1e-12)
+      assertBool "nothing is counted as discarded"
+                 (MPS.discardedWeight p == 0 && MPS.normError p == 0)
+
+  , testCase "the bond dimensions kept do not depend on the threshold" $ do
+      -- The Fourier transform of three basis states has Schmidt values down
+      -- to 1e-6, and its gates have exact phases, so nothing lies between
+      -- the Schmidt values and the machine precision. Every threshold in
+      -- that gap must keep the Schmidt rank 3. A threshold on the singular
+      -- values of the first sweep of a compression, which are not Schmidt
+      -- values, kept 4.
+      let n      = 32
+          xs     = [12345678, 9101112, 13141516] :: [Integer]
+          three  = (1 / sqrt 3) .* foldr1 (.+) [MPS.ket (toBits' n x) | x <- xs]
+          kept t = MPS.maxBondDim . snd $
+                     MPS.applyProfiled (MPS.evalOp (qft n))
+                                       (three { MPS.cfg = MPS.defaultCfg { MPS.tol = t } })
+      map kept [1e-14, 1e-13, 1e-12, 1e-11, 1e-10] @?= [3, 3, 3, 3, 3]
   ]
 
 -- | After any operator on a basis state, every stored bond dimension is the
@@ -382,6 +434,22 @@ profileTests = testGroup "Profiling"
           nA = nSVDsOf (Tensor (Id 1) inner)
       assertBool ("nSVDs: C=" ++ show nC ++ " standalone=" ++ show nA)
                  (nC >= nA && nA > 0)
+
+  , testCase "a control under a pending Permute compresses its own sites only" $ do
+      -- Qubit 3 of 7 is at site 3 before and after the reversal, so the
+      -- center moves are the same and any further SVD is compression. The
+      -- sum of a one-qubit control is at one site and needs none.
+      let n          = 7
+          plus       = applyOp (foldr1 Tensor (replicate n H)) (zerosKet n)
+          reversed   = applyOp (Permute [n-1, n-2 .. 0]) plus
+          gate       = Tensor (Id 3) (Tensor (C (Phase (1/3))) (Id 3))
+          run st     = MPS.applyProfiled (MPS.evalOp gate) st
+          nSVDsOn    = MPS.nSVDs . snd . run
+      nSVDsOn reversed @?= nSVDsOn plus
+      assertCenterValid "under a Permute" (fst (run reversed))
+      assertClose "under a Permute"
+        (MS.evalOp (Compose gate (Permute [n-1, n-2 .. 0])) H.<> MPS.mpsToDenseVec plus)
+        (MPS.mpsToDenseVec (fst (run reversed)))
   ]
 
 ------------------------------------------------------------------------
@@ -402,6 +470,20 @@ axisCases = testGroup "R with Phase/Adjoint in the axis"
           R (Adjoint (Adjoint (Tensor (Phase (1/3)) Y))) (1/2))
       ]
   ]
+
+-- | A phase has the period 2 in its angle: e^{iπ(q+2k)} = e^{iπq}. The angle
+--   is reduced as a `Rational`, so the period holds to rounding for every k.
+--   Converted unreduced, the product of π with a large angle is rounded, and
+--   the phase is off by about 1e-16 times the angle.
+prop_phase_period :: Property
+prop_phase_period =
+  forAll (choose (-127, 127)) $ \num ->
+  forAll (choose (0, 6)) $ \e ->
+  forAll (choose (-10^(12 :: Int), 10^(12 :: Int))) $ \k ->
+    let q     = fromInteger num / 2 ^ (e :: Int) :: Rational
+        amp t = inner (MPS.ket [1]) (applyOp (C (Phase t)) (MPS.ket [1]))
+    in counterexample (show (q, k)) $
+         H.magnitude (amp (q + 2 * fromInteger k) - amp q) < 1e-14
 
 ------------------------------------------------------------------------
 
@@ -433,4 +515,6 @@ main = defaultMain $ testGroup "MPSTest"
       , testProperty "profiles add along Compose paths" prop_path_additive
       ]
   , axisCases
+  , qcOpts $ testGroup "Phase"
+      [ testProperty "has the period 2 in its angle" prop_phase_period ]
   ]

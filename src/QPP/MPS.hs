@@ -303,8 +303,18 @@ diagMulRight m v = m * (H.complex . H.asRow $ v)
 --   error tracking is not a mode.
 svd_compact :: EvalCfg -> CMat -> ((CMat, H.Vector Double, CMat), Profile)
 svd_compact cfg m = case trunc cfg of
+  -- A singular value below `tol cfg` times the largest counts as zero and is
+  -- not kept. `compactSVD` alone drops only what is below the machine
+  -- precision, and the rounding of earlier steps leaves singular values well
+  -- above that, which a long run would store as bond dimension. They are no
+  -- part of the state, so they are not reported as discarded weight. The
+  -- comparison is with the weights of the state only where the singular
+  -- values are Schmidt values, with the center in the pair of sites. A caller
+  -- that decomposes other sites sets `tol = 0`, as `compressRange` does for
+  -- its first sweep.
   Exact -> let (u,s,v) = compactSVD m
-           in ((u, s, v), Profile 1 (size s) 0 0)
+               chi     = max 1 (firstBelow (tol cfg * H.norm_Inf s) s)
+           in ((H.takeColumns chi u, H.subVector 0 chi s, H.takeColumns chi v), Profile 1 chi 0 0)
 
   Truncate{maxBond,svd_r} ->
     let
@@ -322,6 +332,15 @@ svd_compact cfg m = case trunc cfg of
       chi     = min maxBond (firstBelow svd_tol s)
     in ((u', s', v'), Profile 1 chi δ (sqrt δ))
 
+-- | The profile of a two-site SVD, as a statement about the state. The
+--   singular values are those of the stored sites, and the state is `scalar`
+--   times what the sites hold, so the weight that a truncation discards from
+--   the state carries |scalar|² and its norm error |scalar|.
+stateProfile :: MPS -> Profile -> Profile
+stateProfile m p =
+  let c = magnitude (scalar m)
+  in p { discardedWeight = c*c * discardedWeight p, normError = c * normError p }
+
 moveRight :: Int -> MPS -> (MPS, Profile)
 moveRight j m
   | j < 0 || j+1 >= nSites m =
@@ -337,7 +356,7 @@ moveRight j m
           a'   = uncurry Site (split2x1 dl u) -- Left Isometry A'
           b'   = uncurry Site (split1x2 dr sv)
 
-      in (m { sites = sites m // [(j,a'),(j+1,b')], center_site = j+1 }, p)
+      in (m { sites = sites m // [(j,a'),(j+1,b')], center_site = j+1 }, stateProfile m p)
 
 moveLeft :: Int -> MPS -> (MPS, Profile)
 moveLeft j m
@@ -353,7 +372,7 @@ moveLeft j m
           us  = diagMulRight u s
           a'  = uncurry Site (split2x1 dl us)
           b'  = uncurry Site (split1x2 dr (tr v))
-      in (m { sites = sites m // [(i,a'),(j,b')], center_site = j-1 }, p)
+      in (m { sites = sites m // [(i,a'),(j,b')], center_site = j-1 }, stateProfile m p)
 
 
 -- TODO: This can be done cheaper by QR-decomposition.
@@ -389,7 +408,7 @@ swapSites psi0 j
       in ( psi { sites = sites psi // [(j,a'),(j+1,b')]
                , center_site = j+1
                , log2phys = l2p', phys2log = p2l' }
-         , pMove <> pSvd )
+         , pMove <> stateProfile psi pSvd )
 
 permutePhysicalSwaps :: MPS -> [Int] -> (MPS, Profile)
 permutePhysicalSwaps = -- inv(pi) swaps (w/ SVD), so O(n^2 χ^3) worst case.
@@ -435,7 +454,11 @@ compressRange :: Interval -> MPS -> (MPS, Profile)
 compressRange (Ival l r) m
   | r <= l    = (m, mempty)
   | otherwise =
-      let exact           = (cfg m) { trunc = Exact }
+      let -- The sites of the window are not in canonical form during the
+          -- first sweep, so its singular values are not Schmidt values and
+          -- `tol` does not apply to them: `tol = 0` keeps all that
+          -- `compactSVD` returns. The second sweep applies `tol`.
+          exact           = (cfg m) { trunc = Exact, tol = 0 }
           (canon, pCanon) = sweep moveLeft  [r, r-1 .. l+1] (m { cfg = exact })
           (out, pCut)     = sweep moveRight [l .. r-1]      (canon { cfg = cfg m })
           -- `maxBondDim` stays the largest bond dimension that a truncating
@@ -462,8 +485,15 @@ apply1Phys (u00,u01,u10,u11) p m =
 apply1Logical :: Int -> Int -> Gate1 -> MPS -> MPS
 apply1Logical base k u m = apply1Phys u (log2phys m ! (base+k)) m
 
+-- | e^{iπq}. The angle is reduced modulo 2 as a `Rational` before it is
+--   converted, because the product of π with a large angle is rounded to a
+--   multiple of the spacing of `Double` at that size: without the reduction
+--   `cisPi 87654321` is off by about 1e-8. The remainder has the sign of `q`,
+--   so an angle in (−2, 2) is converted as it stands.
 cisPi :: Rational -> ComplexT
-cisPi q = let t = pi * fromRational q in cos t :+ sin t
+cisPi q = let r = q - 2 * fromInteger (truncate (q / 2))
+              t = pi * fromRational r
+          in cos t :+ sin t
 
 -- | Physical hull of positions where `phys2log[p] /= p`: exactly the sites
 --   `normalizeSiteOrder` can mutate via `swapSites`, since the bubble sort
@@ -507,11 +537,19 @@ addLocal (Ival l0 r0) ψ0 φ0
     --    the state vector itself stays correct.)
     --
     -- Zero-cost when both inputs are canonical with centers in [l0, r0].
-    let Ival l r =
+    --
+    -- When ψ0 and φ0 agree on `log2phys`, `withSameFrame` changes no site, and
+    -- the window is not widened by the misplaced range: a control under a
+    -- pending `Permute` (as each phase gate between `qft n` and its adjoint)
+    -- then compresses the sites of its own support, and not the whole range
+    -- that the `Permute` moved.
+    let framesAgree = log2phys ψ0 == log2phys φ0
+        Ival l r =
           foldr hull (Ival l0 r0) $
             [ singletonIval (center_site ψ0), singletonIval (center_site φ0) ]
-            ++ maybe [] (:[]) (normalizeTouchInterval ψ0)
-            ++ maybe [] (:[]) (normalizeTouchInterval φ0)
+            ++ (if framesAgree then [] else
+                  maybe [] (:[]) (normalizeTouchInterval ψ0)
+                  ++ maybe [] (:[]) (normalizeTouchInterval φ0))
 
         ((ψ, φ), pFrame) = withSameFrame "addLocal" ψ0 φ0
 
