@@ -76,6 +76,20 @@ prop_R_inverse (RotGen n ax θ) =
   let m = to (MPS.evalOp (Compose (R ax θ) (R ax (-θ)))) :: CMat
   in m ~~ identCMat (2 ^ n)
 
+-- | The angle of an `R` has the period 4 and that of a `Phase` the period 2,
+--   in every backend and for any number of periods. The backends share the
+--   conversion `piRadians`, which reduces the angle as a `Rational`; an angle
+--   multiplied by π unreduced is off by about 1e-16 times its size.
+prop_angle_periods :: RotGen -> Property
+prop_angle_periods (RotGen _ ax θ) =
+  forAll (choose (-10 ^ (12 :: Int), 10 ^ (12 :: Int))) $ \k ->
+    let turns       = fromInteger k :: Rational
+        backends op = [ MS.evalOp op, to (MPS.evalOp op), to (SV.evalOp op) ] :: [CMat]
+        same a b    = conjoin (zipWith (~~) (backends a) (backends b))
+    in counterexample ("k = " ++ show k) $
+         same (R ax (θ + 4 * turns)) (R ax θ)
+         .&&. same (C (Phase (θ + 2 * turns))) (C (Phase θ))
+
 -- | Permute π ∘ Permute (permInvert π) = Id.
 prop_permute_inverse :: Perm -> Property
 prop_permute_inverse (Perm p) =
@@ -223,6 +237,7 @@ propTests = qcOpts $ testGroup "Properties"
   , testProperty "R ax 0 = Id (MPS)"        prop_R_zero
   , testProperty "R ax 2θ = (R ax θ)²"      prop_R_doubling
   , testProperty "R ax θ ∘ R ax (-θ) = I"   prop_R_inverse
+  , testProperty "angles have their periods in every backend" prop_angle_periods
   , testProperty "Permute π ∘ π⁻¹ = Id"    prop_permute_inverse
   ]
 

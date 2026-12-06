@@ -485,16 +485,6 @@ apply1Phys (u00,u01,u10,u11) p m =
 apply1Logical :: Int -> Int -> Gate1 -> MPS -> MPS
 apply1Logical base k u m = apply1Phys u (log2phys m ! (base+k)) m
 
--- | e^{iπq}. The angle is reduced modulo 2 as a `Rational` before it is
---   converted, because the product of π with a large angle is rounded to a
---   multiple of the spacing of `Double` at that size: without the reduction
---   `cisPi 87654321` is off by about 1e-8. The remainder has the sign of `q`,
---   so an angle in (−2, 2) is converted as it stands.
-cisPi :: Rational -> ComplexT
-cisPi q = let r = q - 2 * fromInteger (truncate (q / 2))
-              t = pi * fromRational r
-          in cos t :+ sin t
-
 -- | Physical hull of positions where `phys2log[p] /= p`: exactly the sites
 --   `normalizeSiteOrder` can mutate via `swapSites`, since the bubble sort
 --   only sweeps between the lowest and highest misplaced positions. Reflects

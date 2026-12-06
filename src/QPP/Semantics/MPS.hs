@@ -73,7 +73,7 @@ pauliGate = \case
 --   Nothing for any other axis (handled by the general LCU path).
 pauliRotGate :: QOp -> Rational -> Maybe Gate1
 pauliRotGate axis θ =
-  let t  = pi * fromRational θ / 2
+  let t  = halfPiRadians θ
       c  = cos t :+ 0
       s  = sin t
       is = 0 :+ s
@@ -184,7 +184,7 @@ evalOpAt base op st = case op of
     -- diagonal-core structure intact.
     | Just g <- pauliRotGate axis θ -> pure (apply1Logical base 0 g st)
     | otherwise ->
-        let t = pi * fromRational θ / 2
+        let t = halfPiRadians θ
             (phi, pst, iSupp) = applyPauliString base axis st
             -- The axis is A = φ·P with P a bare Pauli string. A rotation axis is
             -- Hermitian (φ = ±1), so A² = I and exp(−it·A) = cos t·I − i·sin t·A.
