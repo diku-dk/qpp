@@ -168,11 +168,11 @@ Fourier transform of a basis state is a product state.
 
 ```
               b0            b1            b2            b3
-                    All 0
-   Fresh  ┌──0:1/√2──>o──────0─────>o──────0─────>o─────0─────┐
+            1/√2    All 0
+   Fresh  ┌────0─────>o──────0─────>o──────0─────>o─────0─────┐
     ──>o──┤                                                   ├>(o)
-          └──1:1/√2──>o──────1─────>o──────1─────>o─────1─────┘
-                    All 1
+          └────1─────>o──────1─────>o──────1─────>o─────1─────┘
+            1/√2    All 1
 ```
 
 The same site matrices, read as a finite automaton whose steps carry
@@ -181,10 +181,14 @@ numbers.
 - Bond `k` has a column of `D_k` automaton states, one for each index of the
   bond, with index 0 at the top.
 - For each nonzero entry `(r, c)` of the matrix of bit `b` at site `j`, an
-  arrow labelled `b` leads from state `r` of bond `j` to state `c` of bond
-  `j+1`. An entry other than 1 follows the bit after a colon, as in
-  `0 : 1/√2`. When both bits lead from one state to the same state, the two
-  arrows bend apart, bit 0 above.
+  arrow leads from state `r` of bond `j` to state `c` of bond `j+1`. The
+  bit `b` is the label on the arrow, and the entry is the weight of the
+  arrow. A weight other than 1 is a second label beside the arrow, in the
+  weight color, on the side away from the axis of the row. A digit on an
+  arrow is therefore always a bit, and an arrow without a second label has
+  the weight 1. When both bits lead from one state to the same state, the
+  two arrows bend apart, bit 0 above, and each weight is on the outer side
+  of its arrow.
 - A single state at the left end has an arrow into it: the start state. A
   single state at the right end is drawn with a double outline: the
   accepting state.
@@ -243,8 +247,10 @@ and the document can change them with `/.append style`.
 | `qpp/au/state` | an automaton state | small circle |
 | `qpp/au/accepting` | added for the accepting state | double outline |
 | `qpp/au/step`, `qpp/au/start` | an arrow, the arrow into the start state | arrows |
-| `qpp/au/bit` | the label of an arrow | small, on a white ground |
-| `qpp/au/near source`, `qpp/au/near target` | where the label stands on a slanted arrow | 35% and 60% of the way |
+| `qpp/au/bit` | the bit of an arrow, on the arrow | small, on a white ground |
+| `qpp/au/near source`, `qpp/au/near target` | where the bit stands on a slanted arrow | 35% and 60% of the way |
+| `qpp/au/weight` | a weight other than 1, beside the arrow | small, in the `weight` color, 30% of the way |
+| `qpp/au/weight near source`, `qpp/au/weight near target` | where the weight stands on a slanted arrow | 55% and 40% of the way |
 | `qpp/au/upper`, `qpp/au/lower` | the two arrows between one pair of states | bent 18° |
 | `qpp/au/name` | the name of an automaton state | small, typewriter |
 

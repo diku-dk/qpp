@@ -181,8 +181,8 @@ automata = testGroup "Automaton"
         , "\\node[qpp/tn/index] at (0,1.25) {$b_{0}$};"
         , "\\node[qpp/tn/index] at (1,1.25) {$b_{1}$};"
         , "\\node[qpp/tn/index] at (2,1.25) {$b_{2}$};"
-        , "\\draw[qpp/au/step] (r0b0s0) to node[qpp/au/bit, qpp/au/near target] {$0\\,{:}\\,\\tfrac{1}{\\sqrt{2}}$} (r0b1s0);"
-        , "\\draw[qpp/au/step] (r0b0s0) to node[qpp/au/bit, qpp/au/near target] {$1\\,{:}\\,\\tfrac{1}{\\sqrt{2}}$} (r0b1s1);"
+        , "\\draw[qpp/au/step] (r0b0s0) to node[qpp/au/bit, qpp/au/near target] {$0$} node[qpp/au/weight, above, qpp/au/weight near target] {$\\tfrac{1}{\\sqrt{2}}$} (r0b1s0);"
+        , "\\draw[qpp/au/step] (r0b0s0) to node[qpp/au/bit, qpp/au/near target] {$1$} node[qpp/au/weight, below, qpp/au/weight near target] {$\\tfrac{1}{\\sqrt{2}}$} (r0b1s1);"
         , "\\draw[qpp/au/step] (r0b1s0) to node[qpp/au/bit] {$0$} (r0b2s0);"
         , "\\draw[qpp/au/step] (r0b1s1) to node[qpp/au/bit] {$1$} (r0b2s1);"
         , "\\draw[qpp/au/step] (r0b2s0) to node[qpp/au/bit, qpp/au/near source] {$0$} (r0b3s0);"
@@ -196,7 +196,19 @@ automata = testGroup "Automaton"
   , testCase "Two bits between the same pair of states bend apart" $ do
       let tex = MPS.showTikZAutomaton [site 1 1 [1] [0 :+ 1]]
       contains tex "(r0b0s0) to[qpp/au/upper] node[qpp/au/bit] {$0$} (r0b1s0);"
-      contains tex "(r0b0s0) to[qpp/au/lower] node[qpp/au/bit] {$1\\,{:}\\,i$} (r0b1s0);"
+      contains tex "(r0b0s0) to[qpp/au/lower] node[qpp/au/bit] {$1$} node[qpp/au/weight, below] {$i$} (r0b1s0);"
+  , testCase "A weight other than 1 is a label of its own, on the outer side of its arrow" $ do
+      let tex = MPS.showTikZAutomaton [site 2 2 [0,2,3,0] [5,0,0,7]]
+      -- Level arrows: above in the upper half of the row, below in the lower.
+      contains tex "(r0b0s0) to node[qpp/au/bit] {$1$} node[qpp/au/weight, above] {$5$} (r0b1s0);"
+      contains tex "(r0b0s1) to node[qpp/au/bit] {$1$} node[qpp/au/weight, below] {$7$} (r0b1s1);"
+      -- Crossing arrows: each weight on the side away from the other arrow.
+      contains tex "(r0b0s0) to node[qpp/au/bit, qpp/au/near source] {$0$} node[qpp/au/weight, below, qpp/au/weight near source] {$2$} (r0b1s1);"
+      contains tex "(r0b0s1) to node[qpp/au/bit, qpp/au/near source] {$0$} node[qpp/au/weight, above, qpp/au/weight near source] {$3$} (r0b1s0);"
+  , testCase "The label on an arrow is its bit, whatever the weight" $ do
+      mathLabels "qpp/au/bit" (MPS.showTikZAutomaton (ghzSites 3)) @?= ["0", "1", "0", "1", "0", "1"]
+      length (withStyle "qpp/au/step" (MPS.showTikZAutomaton (ghzSites 3))) @?= 6
+      lacks (MPS.showTikZAutomaton (paritySites 3)) "qpp/au/weight"
   , testCase "A zero entry has no arrow" $
       length (withStyle "qpp/au/step" (MPS.showTikZAutomaton productSites)) @?= 4
   , testCase "Without names no name is drawn, and an empty name is skipped" $ do

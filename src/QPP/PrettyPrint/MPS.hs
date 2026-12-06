@@ -20,8 +20,10 @@
 --   and unrolls it over the bit string. Bond @k@ has a column of @D_k@
 --   automaton states, one for each index of the bond. For each nonzero entry
 --   @(r, c)@ of the matrix of bit @b@ at site @j@ an arrow labelled @b@ leads
---   from state @r@ of bond @j@ to state @c@ of bond @j+1@. An entry other
---   than 1 follows the bit after a colon.
+--   from state @r@ of bond @j@ to state @c@ of bond @j+1@. The entry is the
+--   weight of the arrow. A weight other than 1 is a second label beside the
+--   arrow, in a colour of its own, so that a digit on an arrow is always a
+--   bit.
 --
 -- A cut is a dotted vertical line at a bond, through all rows. It crosses as
 -- many automaton states as the bond has dimensions.
@@ -201,21 +203,33 @@ drawAutomaton prefix names ss = Drawn (half + 1.0) (-half - 0.6) (states ++ star
     steps = concat (zipWith3 siteSteps [0 :: Int ..] ss (zip dims (drop 1 dims)))
     siteSteps j (Site m0 m1) (dl, dr) =
       [ "\\draw[qpp/au/step] (" ++ node j r ++ ") to" ++ bend ++ " node[qpp/au/bit" ++ slanted ++ "] {$"
-        ++ show b ++ weight ++ "$} (" ++ node (j + 1) c ++ ");"
+        ++ show b ++ "$}" ++ weight ++ " (" ++ node (j + 1) c ++ ");"
       | r <- [0 .. dl - 1], c <- [0 .. dr - 1]
       , (b, m, other) <- [(0 :: Int, m0, m1), (1, m1, m0)]
       , let e = m `atIndex` (r, c), present e
-      , let weight | magnitude (e - 1) < tolerance = ""
-                   | otherwise = "\\,{:}\\," ++ texNumber e
+      , let (hl, hr) = (height dl r, height dr c)
             -- Two bits between the same pair of states bend apart.
-            bend | not (present (other `atIndex` (r, c))) = ""
+            bent = present (other `atIndex` (r, c))
+            bend | not bent  = ""
                  | b == 0    = "[qpp/au/upper]"
                  | otherwise = "[qpp/au/lower]"
-            -- A label on a slanted arrow stands where the arrows are apart:
-            -- near the wider of the two columns.
-            slanted | height dl r == height dr c = ""
-                    | dl < dr                    = ", qpp/au/near target"
-                    | otherwise                  = ", qpp/au/near source" ]
+            -- The bit stands on the arrow. On a slanted arrow it stands
+            -- where the arrows are apart: near the wider of the two columns.
+            -- The weight stands a fifth of the arrow away from the bit, at
+            -- the fraction 'at' of the way. The styles set the same places.
+            (slanted, weightPlace, at)
+              | hl == hr  = ("", "", 0.3)
+              | dl < dr   = (", qpp/au/near target", ", qpp/au/weight near target", 0.4)
+              | otherwise = (", qpp/au/near source", ", qpp/au/weight near source", 0.55)
+            -- A weight other than 1 is a label of its own beside the arrow,
+            -- on the outer side: away from the axis of the row, and for a
+            -- bent arrow away from the other arrow of its pair.
+            side | bent                     = if b == 0 then "above" else "below"
+                 | hl + at * (hr - hl) >= 0 = "above"
+                 | otherwise                = "below"
+            weight | magnitude (e - 1) < tolerance = ""
+                   | otherwise = " node[qpp/au/weight, " ++ side ++ weightPlace ++ "] {$"
+                                 ++ texNumber e ++ "$}" ]
 
 present :: ComplexT -> Bool
 present e = magnitude e > tolerance

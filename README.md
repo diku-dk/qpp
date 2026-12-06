@@ -355,7 +355,7 @@ the bonds to cut and the rows from top to bottom; `showTikZSites`,
 |---|---|
 | `Sites name sites` | A tensor diagram: a node per site labelled `name_j`, a bond to the next site with its dimension, and a physical leg downwards labelled with its bit `b_j`. A bond of dimension 1 is not drawn. |
 | `Stored state` | The same for a state of the MPS semantics, with its canonical form: a half-filled node is an isometry, its filled half faces the orthogonality center, and the center is filled. Each leg names the bit of the logical qubit its site holds (`phys2log`), so a `Permute` shows as reordered labels. A scalar other than 1 is a node without legs. |
-| `Automaton names sites` | The site matrices as a weighted automaton unrolled over the bit string: a column of `D_k` automaton states at bond `k`, and for each nonzero entry `(r, c)` of the matrix of bit `b` at site `j` an arrow labelled `b` from state `r` of bond `j` to state `c` of bond `j+1`. An entry other than 1 follows the bit after a colon. `names` gives LaTeX text for the states of each bond, and may be shorter than the chain. |
+| `Automaton names sites` | The site matrices as a weighted automaton unrolled over the bit string: a column of `D_k` automaton states at bond `k`, and for each nonzero entry `(r, c)` of the matrix of bit `b` at site `j` an arrow labelled `b` from state `r` of bond `j` to state `c` of bond `j+1`. The entry is the weight of the arrow: a weight other than 1 is a second label beside the arrow, in a color of its own. `names` gives LaTeX text for the states of each bond, and may be shorter than the chain. |
 
 A cut is a dotted line at a bond through all rows: it crosses as many
 automaton states as the bond has dimensions. The tensor diagrams follow the

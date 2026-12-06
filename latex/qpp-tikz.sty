@@ -74,7 +74,8 @@
   index/.initial=qppBlue!85!black,
   cut/.initial=qppAmber,
   state/.initial=\qpp@mpscolor{background},
-  transition/.initial=\qpp@mpscolor{bond}
+  transition/.initial=\qpp@mpscolor{bond},
+  weight/.initial=qppAmber!90!black
 }
 \tikzset{
   qpp/tn/picture/.style={x=20mm, y=10mm},
@@ -102,6 +103,11 @@
   qpp/au/bit/.style={font=\scriptsize, text=\qpp@mpscolor{text}, fill=\qpp@mpscolor{background}, inner sep=1pt},
   qpp/au/near source/.style={pos=.35},
   qpp/au/near target/.style={pos=.6},
+  % The bit stands on the arrow. A weight other than 1 stands beside the
+  % arrow, a fifth of its length from the bit, in the weight colour.
+  qpp/au/weight/.style={font=\scriptsize, text=\qpp@mpscolor{weight}, inner sep=2.5pt, pos=.3},
+  qpp/au/weight near source/.style={pos=.55},
+  qpp/au/weight near target/.style={pos=.4},
   qpp/au/upper/.style={bend left=18},
   qpp/au/lower/.style={bend right=18},
   qpp/au/name/.style={font=\scriptsize\ttfamily, text=\qpp@mpscolor{text}, inner sep=1.5pt}
