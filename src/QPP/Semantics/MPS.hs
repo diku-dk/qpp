@@ -183,6 +183,16 @@ evalOpAt base op st = case op of
     -- it directly (no branch-add, no SVD) keeps the state's canonical and
     -- diagonal-core structure intact.
     | Just g <- pauliRotGate axis θ -> pure (apply1Logical base 0 g st)
+    -- An axis without a Pauli factor is φ·I, and the rotation is the scalar
+    -- cos t − i·sin t·φ: it changes no site. The sum below would add two
+    -- states that differ in their scalars only, and compress the sites from
+    -- the center to the first qubit of the axis. That qubit is in no support,
+    -- so an enclosing control would take those sites from its other branch,
+    -- where they are in another gauge.
+    | S.null (op_support axis) ->
+        let t        = piRadians (θ / 2)
+            (phi, _) = axisPaulis (op_qubits axis) axis
+        in pure (((cos t :+ 0) - (0 :+ sin t) * phi) .* st)
     | otherwise ->
         let t = piRadians (θ / 2)
             (phi, pst, iSupp) = applyPauliString base axis st

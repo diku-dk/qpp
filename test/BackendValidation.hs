@@ -197,6 +197,28 @@ adjCases =
   , ("Adjoint (Permute [2,0,1])", Adjoint (Permute [2,0,1]))
   ]
 
+-- | A rotation about an axis without a Pauli factor is a scalar. The MPS
+--   backend once evaluated it as a sum of two states and compressed the sites
+--   from the center to the first qubit of the axis. An enclosing control then
+--   took sites outside its own support from the other branch, in another
+--   gauge. Each case is a counterexample that the property suite found, alone
+--   or composed with its adjoint, whichever failed.
+identityAxisCases :: [(String, QOp)]
+identityAxisCases =
+  [ ("C (C (Id 2) ∘ C (R (Id 2) 1))",
+       C (Compose (C (Id 2)) (C turn)))
+  , ("C (C (R (Id 2) 1) ∘ Permute [2,1,0])",
+       C (Compose (C turn) (Permute [2,1,0])))
+  , ("((R (Id 2) 1) ⊕ Id 2) ∘ Permute [1,0,2]",
+       Compose (DirectSum turn (Id 2)) (Permute [1,0,2]))
+  , ("u ∘ adj u, u = Permute [3,1,0,2] ∘ C (R (Id 2) 1 ⊗ I)",
+       withAdjoint (Compose (Permute [3,1,0,2]) (C (Tensor turn (Id 1)))))
+  , ("u ∘ adj u, u = C (C (Id 2) ∘ C (R (Id 2) 1))",
+       withAdjoint (C (Compose (C (Id 2)) (C turn))))
+  ]
+  where turn          = R (Id 2) 1
+        withAdjoint u = Compose u (Adjoint u)
+
 qftCases :: [(String, QOp)]
 qftCases = [("qft " ++ show n, qft n) | n <- [1, 2, 3, 4, 5]]
 
@@ -216,6 +238,7 @@ fixedTests = testGroup "Fixed cases"
   , cases "Controlled"   controlledCases
   , cases "Direct sums"  dsumCases
   , cases "Adjoints"     adjCases
+  , cases "Rotations about an identity axis" identityAxisCases
   , cases "QFT circuits" qftCases
   ]
 
