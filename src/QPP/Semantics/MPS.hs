@@ -102,8 +102,8 @@ applyOp e = apply (evalOp e)
 applyProfiled :: OpT -> StateT -> (StateT, Profile)
 applyProfiled (OpT n f) ψ
   | n_qubits ψ == n = profiled f ψ
-  | otherwise       = error $ "A " ++ show n ++ "-qubit operator cannot act on a state of "
-                           ++ show (n_qubits ψ) ++ " qubits"
+  | otherwise       = error $ "A " ++ show n ++ "-qubit operator cannot act on a "
+                           ++ show (n_qubits ψ) ++ "-qubit state"
 
 -- | @applyAt k e ψ@ applies @e@ to the qubits k, k+1, … of ψ.
 applyAt :: Int -> QOp -> MPS -> MPS

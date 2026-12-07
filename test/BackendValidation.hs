@@ -10,6 +10,7 @@ import qualified QPP.Semantics.Statevector as SV
 import QPP.Semantics.Matrix (CMat)
 import Programs.QFT (qft)
 
+import Control.Exception (ErrorCall, evaluate, try)
 import Numeric.LinearAlgebra (rows)
 import qualified Numeric.LinearAlgebra as H
 
@@ -36,6 +37,21 @@ prop_sv_matches_ms (RandomQOp _ op) =
   let mref = MS.evalOp op
       msv  = to (SV.evalOp op) :: CMat
   in mref ~~ msv
+
+-- | `applyOp` is a name of every backend, with @applyOp e = apply (evalOp e)@,
+--   and on the same basis state the three backends give the same state.
+prop_applyOp :: RandomQOp -> Property
+prop_applyOp (RandomQOp n op) =
+  forAll (vectorOf n (elements [0, 1])) $ \bits ->
+    let ref   = MS.apply (MS.evalOp op) (MS.ket bits)
+        dense = MPS.mpsToDenseVec
+    in conjoin $ map (ref ~~)
+         [ MS.applyOp op (MS.ket bits)
+         , SV.applyOp op (SV.ket bits)
+         , SV.apply (SV.evalOp op) (SV.ket bits)
+         , dense (MPS.applyOp op (MPS.ket bits))
+         , dense (MPS.apply (MPS.evalOp op) (MPS.ket bits))
+         ]
 
 -- | MPS evalOp output is unitary: M · M† = I.
 prop_unitary_mps :: RandomQOp -> Property
@@ -242,6 +258,22 @@ fixedTests = testGroup "Fixed cases"
   , cases "QFT circuits" qftCases
   ]
 
+-- | In every backend `applyOp` rejects a state on another number of qubits
+--   than its operator.
+arityTests :: TestTree
+arityTests = testGroup "applyOp rejects a state of another size"
+  [ testCase "Matrix"      $ rejected (MS.applyOp  (C X) (MS.ket  [0, 0, 0]))
+  , testCase "Statevector" $ rejected (SV.applyOp  (C X) (SV.ket  [0, 0, 0]))
+  , testCase "MPS"         $ rejected (MPS.applyOp (C X) (MPS.ket [0, 0, 0]))
+  ]
+  where
+    rejected :: a -> Assertion
+    rejected result = do
+      r <- try (evaluate result)
+      case r of
+        Left (_ :: ErrorCall) -> return ()
+        Right _               -> assertFailure "a 2-qubit operator was applied to 3 qubits"
+
 ------------------------------------------------------------------------
 -- Property suite
 ------------------------------------------------------------------------
@@ -254,6 +286,7 @@ propTests :: TestTree
 propTests = qcOpts $ testGroup "Properties"
   [ testProperty "MPS matches MS"           prop_mps_matches_ms
   , testProperty "SV  matches MS"           prop_sv_matches_ms
+  , testProperty "applyOp e = apply (evalOp e), the same in every backend" prop_applyOp
   , testProperty "MPS output is unitary"    prop_unitary_mps
   , testProperty "op ∘ adj op = I (MPS)"    prop_inverse_mps
   , testProperty "adj² (op) = op (MPS)"     prop_double_adjoint_mps
@@ -267,4 +300,4 @@ propTests = qcOpts $ testGroup "Properties"
 ------------------------------------------------------------------------
 
 main :: IO ()
-main = defaultMain $ testGroup "BackendValidation" [fixedTests, propTests]
+main = defaultMain $ testGroup "BackendValidation" [fixedTests, arityTests, propTests]

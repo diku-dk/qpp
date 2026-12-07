@@ -110,19 +110,21 @@ evalOp op = case op of
   Adjoint op1       -> adj $ evalOp op1
 
 
--- | Unitary application with a friendly arity check (the raw matrix product
---   would fail with an opaque hmatrix dimension error).
-applyUnitary :: QOp -> StateT -> StateT
-applyUnitary op st
+-- | @applyOp e ψ@ applies the operator @e@ to the state ψ: it is
+--   @apply (evalOp e) ψ@. A state on another number of qubits is an error
+--   that names the operator (the matrix product alone would fail with a
+--   dimension error of hmatrix).
+applyOp :: QOp -> StateT -> StateT
+applyOp op st
   | n_qubits op == n_qubits st = apply (evalOp op) st
   | otherwise = error $ "Dim-mismatch between " ++ showOp op ++ " and n=" ++ show (n_qubits st)
 
 evalStep :: (StateT, Outcomes, RNG) -> Step -> (StateT, Outcomes, RNG)
-evalStep = evalStepWith applyUnitary measure1
+evalStep = evalStepWith applyOp measure1
 
   -- | evalProg simply executes a program step by step
 evalProg :: Program -> StateT -> RNG -> (StateT, Outcomes, RNG)
-evalProg = evalProgWith applyUnitary measure1
+evalProg = evalProgWith applyOp measure1
 
 
 

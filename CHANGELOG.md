@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### `applyOp` is a name of every backend
+
+Every backend defines `applyOp :: QOp -> StateT -> StateT`, with
+`applyOp e = apply (evalOp e)`. A program that uses it changes its backend
+with its import, as for the other names of the backend convention. A state
+on another number of qubits than the operator is an error in every backend.
+
+| Backend | Before | Now |
+|---|---|---|
+| `QPP.Semantics.Matrix` | `applyUnitary` | renamed to `applyOp` |
+| `QPP.Semantics.Statevector` | `applyOp` | unchanged |
+| `QPP.Semantics.MPS` | no such function. `apply` ignored the arity of its operator and applied it to the first qubits of a longer state | `applyOp`. `apply` and `applyProfiled` raise an error for a state on another number of qubits, and with them the unitary steps of `evalProg` |
+
+An operator on fewer qubits than the state has to be padded for the MPS
+backend, as for the other two: a phase on a state of n qubits is
+`Phase θ ⊗ Id n`, not the bare `Phase θ`, which is an operator on no qubits.
+
 ### The MPS semantics is one structural recursion over five operations
 
 `QPP.Semantics.MPS.applyAt :: Int -> QOp -> MPS -> MPS` evaluates an operator

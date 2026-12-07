@@ -14,6 +14,8 @@
 --   [@ket@]      @:: [Int] -> StateT@ — build a computational-basis state.
 --   [@evalOp@]   @:: QOp -> OpT@ — evaluate a symbolic operator.
 --   [@apply@]    @:: OpT -> StateT -> StateT@.
+--   [@applyOp@]  @:: QOp -> StateT -> StateT@ — @applyOp e = apply (evalOp e)@.
+--                A state on another number of qubits than @e@ is an error.
 --   [@measure1@] @:: (StateT, Outcomes, RNG) -> Nat -> (StateT, Outcomes, RNG)@.
 --   [@evalStep@] @:: (StateT, Outcomes, RNG) -> Step -> (StateT, Outcomes, RNG)@.
 --   [@evalProg@] @:: Program -> StateT -> RNG -> (StateT, Outcomes, RNG)@.

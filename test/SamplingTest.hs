@@ -637,7 +637,7 @@ genDiagProg n = do
         g <- gate1q
         return (Tensor (Id k) (Tensor g (Id (n - k - 1))))
       permG = Permute <$> genPermutation n
-      phsG  = Phase   <$> genRat
+      phsG  = (\q -> Tensor (Phase q) (Id n)) <$> genRat   -- a phase on the n qubits
   gates <- replicateM depth (frequency [(5, placed), (1, permG), (1, phsG)])
   return (map Unitary gates)
 

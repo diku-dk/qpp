@@ -544,13 +544,14 @@ addition from it.
 ## Backends
 
 A backend is a module, not a class instance. Every backend defines the same
-two types and six functions:
+two types and seven functions:
 
 ```haskell
 StateT, OpT                                          -- states and operators
 ket      :: [Bit] -> StateT                          -- a computational-basis state
 evalOp   :: QOp -> OpT                               -- interpret a term
 apply    :: OpT -> StateT -> StateT
+applyOp  :: QOp -> StateT -> StateT                  -- applyOp e = apply (evalOp e)
 measure1 :: (StateT, Outcomes, RNG) -> Nat -> (StateT, Outcomes, RNG)
 evalStep :: (StateT, Outcomes, RNG) -> Step -> (StateT, Outcomes, RNG)
 evalProg :: Program -> StateT -> RNG -> (StateT, Outcomes, RNG)
@@ -568,9 +569,11 @@ rewriting and pretty-printing layers but no backend, so the choice of backend
 is always visible in the import list.
 
 A new backend defines the two types, implements `ket`, `evalOp`, `apply` and
-`measure1`, and takes the two interpreters from `QPP.Semantics`:
+`measure1`, defines `applyOp` from them, and takes the two interpreters from
+`QPP.Semantics`:
 
 ```haskell
+applyOp e = apply (evalOp e)
 evalStep = evalStepWith (apply . evalOp) measure1
 evalProg = evalProgWith (apply . evalOp) measure1
 ```
