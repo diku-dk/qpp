@@ -18,7 +18,7 @@ import qualified Data.Vector as V
 import Data.Vector ((!), (//))
 import Data.List (foldl')
 import QPP.Syntax
-import QPP.MPS
+import QPP.MPS hiding (step)   -- `step` names the local sampling steps here
 import QPP.Semantics.Matrix (CMat, CVec)
 
 import Numeric.LinearAlgebra ((#>), atIndex, rows, cols, dot, cmap)
@@ -127,6 +127,7 @@ fromDiagMPS dm =
          , log2phys    = idm
          , phys2log    = idm
          , cfg         = defaultCfg
+         , profile     = mempty
          }
 
 -- | G_p[α,β] = Σ_s f_p(s,α)* · f_p(s,β) — Hermitian, rank ≤ 2.

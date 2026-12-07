@@ -189,6 +189,16 @@ The current property suite has surfaced (and led to fixes for):
     the test took the larger stored number for the need. `compressRange`
     now brings the window to canonical form first.
 
+The list names the functions of the time. In the present `QPP.MPS`,
+`svd_compact` is `decompose`, `addLocal` is `addWithin`, and `compressRange`
+is `compress`. `supportInterval` is gone: `sumOn` takes the qubits of the
+operator's support, and adds the scalars of the two states where there are
+none. For item 14, a state carries the statistics again, in its field
+`profile`. The two branches of a sum both carry the profile of the state
+that they were computed from, and `sumOn` counts it once. `MPSTest`'s "C a
+counts the controlled branch's SVD work" and "profiles add along Compose
+paths" check that every decomposition is counted once.
+
 ## Backlog of invariants to add
 
 Each item is a one-liner property that can be encoded as either an HUnit

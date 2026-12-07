@@ -2,6 +2,39 @@
 
 ## Unreleased
 
+### The MPS semantics is one structural recursion over five operations
+
+`QPP.Semantics.MPS.applyAt :: Int -> QOp -> MPS -> MPS` evaluates an operator
+in the form of the state-vector semantics' `applyOp`, with one rule for each
+constructor. It replaces `evalOpAt`, which ran in `Writer Profile` and had
+separate code paths for rotations about Pauli words. The rules use five
+operations of `QPP.MPS`: `scale`, `gate`, `project`, `permute` and `sumOn`.
+
+| What | Before | Now |
+|---|---|---|
+| Statistics of a run | threaded through the evaluation in `Writer Profile` | carried by the state in the new field `profile` of `MPS`; every decomposition adds to it. The two terms of a sum both carry the profile of the state that they were computed from, and `sumOn` counts it once |
+| `runOp` of `OpT` | `MPS -> (MPS, Profile)` | `MPS -> MPS`; `applyProfiled` returns the profile as before |
+| `R u θ` | evaluated for a Pauli word `u`, also with `Phase` and `Adjoint` in it | evaluated as cos(πθ/2) − i sin(πθ/2) u for every axis; a rotation about a bare `X`, `Y` or `Z` is a gate, as before |
+| Matrices of `X`, `Y`, `Z`, `H`, `SX` and of a rotation about `X`, `Y` or `Z` | defined a second time in the MPS semantics | taken from the matrix semantics |
+| The sum of two states without sites | not handled | the sum of the scalars |
+| Where a sum is compressed | from the first to the last site of the operator's support, by a separate case for each constructor | the same sites, from `op_support` of the operator in one place |
+
+A state outside a run has an empty `profile`: `apply`, `applyProfiled`,
+`.+`, `⊗` and `measure1` return such states, so equal states compare equal
+as before.
+
+For every operator that was evaluated before, the states, the bond
+dimensions, the position of the centre and the profile are unchanged, up to
+rounding in the amplitudes and the discarded weight.
+
+Renamed in `QPP.MPS`: `svd_compact` is `decompose`; `moveRight` and
+`moveLeft` are `step`; `compressRange` is `compress`; `addLocal` is
+`addWithin`; `apply1Logical` is `gate`; `projectCtrl` is `project`;
+`applyPermute` is `permute`; `scaleMPS` is `scale`; `normalizeSiteOrder` is
+`inQubitOrder`. `Interval` is gone: a range of sites is a pair.
+`QPP.Semantics.MPS` exports `applyAt` and no longer exports `evalOpAt`,
+`compressRange` and `Interval`.
+
 ### The MPS semantics compresses a sum in canonical form
 
 `compressRange`, which `addLocal` runs after it has stacked the sites of two

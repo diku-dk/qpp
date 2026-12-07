@@ -10,12 +10,14 @@
 --   * Truncation that actually binds: `approxCfg` with maxBond smaller than
 --     the exact bond dimension. (`SamplingTest`'s truncation case uses a
 --     maxBond above the state's exact bond dim, so the truncating branch of
---     `svd_compact` was never exercised.)
+--     `decompose` was never exercised.)
 --   * Profiling stats under binding truncation.
 --   * Deterministic program-level oracle vs the Matrix backend: same RNG in,
 --     same outcomes and same collapsed state out.
---   * `R` with an `Adjoint`/`Phase`-carrying Pauli-string axis (axisPaulis
---     corner cases the `genPauli`-based properties never generate).
+--   * `R` about an axis that the `genPauli`-based properties never generate:
+--     a Pauli word under `Adjoint` or with a `Phase`, and a Hermitian unitary
+--     that is no Pauli word (`H`, a controlled gate, a `Permute`).
+--   * Sums at the edges: states without sites, operators on no qubits.
 module Main where
 
 import QPP
@@ -293,8 +295,8 @@ ghzState n = applyOp (foldr1 Compose ([k <@ C X @> (n-2-k) | k <- [n-2, n-3 .. 0
 wState n = (1 / sqrt (fromIntegral n)) .* foldr1 (.+)
   [ MPS.ket [ if j == k then 1 else 0 | j <- [0 .. n-1] ] | k <- [0 .. n-1] ]
 
--- | `addLocal` stacks the sites of two states, and the stacked sites are not
---   isometries. `compressRange` once swept over them once, truncating as it
+-- | `addWithin` stacks the sites of two states, and the stacked sites are not
+--   isometries. `compress` once swept over them once, truncating as it
 --   went: the stored bond dimensions were above the Schmidt ranks, and a
 --   cap discarded weight that the state did not have to lose.
 canonicalSumTests :: TestTree
@@ -424,7 +426,11 @@ prop_path_additive (OpPair n a b) =
 --   plus the projection/merge work, so its SVD count must dominate the count
 --   for `a` placed on the same register. This is the property the old
 --   cfg-embedded counters violated (they reported the *fewer* SVDs of
---   whichever branch's state survived the merge).
+--   whichever branch's state survived the merge). A state carries the
+--   profile of its run again. The two branches of a sum both carry the
+--   profile of the state that they were computed from, and `sumOn` counts it
+--   once; this case and `prop_path_additive` check that it counts every
+--   decomposition, and none twice.
 profileTests :: TestTree
 profileTests = testGroup "Profiling"
   [ testCase "C a counts the controlled branch's SVD work" $ do
@@ -434,6 +440,16 @@ profileTests = testGroup "Profiling"
           nA = nSVDsOf (Tensor (Id 1) inner)
       assertBool ("nSVDs: C=" ++ show nC ++ " standalone=" ++ show nA)
                  (nC >= nA && nA > 0)
+
+  , testCase "identity qubits in a controlled operand cost no decompositions" $ do
+      -- C (X ⊗ Id 30) has the support of C X, the qubits 0 and 1, and its sum
+      -- is compressed at their two sites: once in each of the two sweeps.
+      let n          = 32
+          plus       = applyOp (foldr1 Tensor (replicate n H)) (zerosKet n)
+          nSVDsOf op = MPS.nSVDs (snd (MPS.applyProfiled (MPS.evalOp op) plus))
+      op_support (C (Tensor X (Id 30))) @?= op_support (C X)
+      nSVDsOf (C (Tensor X (Id 30))) @?= nSVDsOf (Tensor (C X) (Id 30))
+      nSVDsOf (C (Tensor X (Id 30))) @?= 2
 
   , testCase "a control under a pending Permute compresses its own sites only" $ do
       -- Qubit 3 of 7 is at site 3 before and after the reversal, so the
@@ -453,22 +469,67 @@ profileTests = testGroup "Profiling"
   ]
 
 ------------------------------------------------------------------------
--- axisPaulis corner cases: Phase/Adjoint inside a rotation axis
+-- Rotation axes: Phase/Adjoint inside the axis, and axes that are no Pauli word
 ------------------------------------------------------------------------
 
 axisCases :: TestTree
-axisCases = testGroup "R with Phase/Adjoint in the axis"
-  [ testCase lbl $ assertClose lbl (MS.evalOp op) (to (MPS.evalOp op) :: CMat)
-  | (lbl, op) <-
-      [ ("R (Phase (1/3) ⊗ X) (1/2)",
-          R (Tensor (Phase (1/3)) X) (1/2))
-      , ("R (Adjoint (Phase (1/3) ⊗ X)) (1/2)",
-          R (Adjoint (Tensor (Phase (1/3)) X)) (1/2))
-      , ("R (Adjoint (Phase (1/2) ⊗ X ⊗ Z)) (2/3)",
-          R (Adjoint (Tensor (Phase (1/2)) (Tensor X Z))) (2/3))
-      , ("R (Adjoint (Adjoint (Phase (1/3) ⊗ Y))) (1/2)",
-          R (Adjoint (Adjoint (Tensor (Phase (1/3)) Y))) (1/2))
+axisCases = testGroup "Rotation axes"
+  [ testGroup "R with Phase/Adjoint in the axis"
+      [ testCase lbl $ assertClose lbl (MS.evalOp op) (to (MPS.evalOp op) :: CMat)
+      | (lbl, op) <-
+          [ ("R (Phase (1/3) ⊗ X) (1/2)",
+              R (Tensor (Phase (1/3)) X) (1/2))
+          , ("R (Adjoint (Phase (1/3) ⊗ X)) (1/2)",
+              R (Adjoint (Tensor (Phase (1/3)) X)) (1/2))
+          , ("R (Adjoint (Phase (1/2) ⊗ X ⊗ Z)) (2/3)",
+              R (Adjoint (Tensor (Phase (1/2)) (Tensor X Z))) (2/3))
+          , ("R (Adjoint (Adjoint (Phase (1/3) ⊗ Y))) (1/2)",
+              R (Adjoint (Adjoint (Tensor (Phase (1/3)) Y))) (1/2))
+          ]
       ]
+    -- The rule for `R u θ` is cos(πθ/2) − i sin(πθ/2) u for every axis u, so
+    -- the axis may be any Hermitian unitary.
+  , testGroup "R about a Hermitian unitary that is no Pauli word"
+      [ testCase lbl $ do
+          assertClose lbl (MS.evalOp op) (to (MPS.evalOp op) :: CMat)
+          let st = applyOp op (ghzState (op_qubits op))
+          assertCenterValid lbl st
+          assertClose (lbl ++ " on a GHZ state")
+            (MS.evalOp op H.<> MPS.mpsToDenseVec (ghzState (op_qubits op)))
+            (MPS.mpsToDenseVec st)
+      | (lbl, op) <-
+          [ ("R H (1/2)",                  R H (1/2))
+          , ("R (H ⊗ I) (1/3)",            R (Tensor H (Id 1)) (1/3))
+          , ("R (C X) (1/2)",              R (C X) (1/2))
+          , ("R (H ⊗ C Z) (2/3)",          R (Tensor H (C Z)) (2/3))
+          , ("R (Permute [1,0]) (1/3)",    R (Permute [1,0]) (1/3))
+          , ("C (R (C X ⊗ H) (1/4))",      C (R (Tensor (C X) H) (1/4)))
+          , ("R (R (Z ⊗ X) (1/2) ∘ (X ⊗ I) ∘ R (Z ⊗ X) (-1/2)) (1/3)",
+              R (Compose (R (Tensor Z X) (1/2))
+                  (Compose (Tensor X (Id 1)) (R (Tensor Z X) (-1/2)))) (1/3))
+          ]
+      ]
+  ]
+
+------------------------------------------------------------------------
+-- Sums at the edges
+------------------------------------------------------------------------
+
+edgeCases :: TestTree
+edgeCases = testGroup "Sums without sites"
+  [ testCase "two states without sites add their scalars" $
+      assertClose "2 + 1"
+        ((1 H.>< 1) [3])
+        (MPS.mpsToDenseVec (((2 :: ComplexT) .* MPS.ket []) .+ MPS.ket []))
+  , testCase "a rotation on no qubits is a number" $
+      let op = R (Phase 1) (1/3)
+      in assertClose "R (Phase 1) (1/3)" (MS.evalOp op) (to (MPS.evalOp op) :: CMat)
+  , testCase "a rotation about the identity changes no site" $ do
+      let op      = Tensor (Id 1) (R (Id 2) (1/3))
+          (st, p) = MPS.applyProfiled (MPS.evalOp op) (ghzState 3)
+      MPS.nSVDs p @?= 0
+      assertClose "R (Id 2) (1/3)"
+        (MS.evalOp op H.<> MPS.mpsToDenseVec (ghzState 3)) (MPS.mpsToDenseVec st)
   ]
 
 -- | A phase has the period 2 in its angle: e^{iπ(q+2k)} = e^{iπq}. The angle
@@ -515,6 +576,7 @@ main = defaultMain $ testGroup "MPSTest"
       , testProperty "profiles add along Compose paths" prop_path_additive
       ]
   , axisCases
+  , edgeCases
   , qcOpts $ testGroup "Phase"
       [ testProperty "has the period 2 in its angle" prop_phase_period ]
   ]
