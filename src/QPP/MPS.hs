@@ -415,16 +415,18 @@ absorbScalarAt p m
           s' = Site (c .* (a0 s)) (c .* (a1 s))
       in m { scalar = 1:+0, sites = sites m // [(p,s')] }
 
--- | The sum of two states that have the same sites outside the sites l..r,
+-- | The sum of two states that have the same sites outside the positions ps,
 --   compressed. Its profile is that of both states and of the compression.
+--   Without positions the two have the same sites and differ in their
+--   scalars only, which are added.
 --
---   The sites that are stacked and compressed are the sites l..r and the
---   sites from there to the centres of the two states. Outside them the sum
---   takes the sites of the first state. These are left-canonical before and
---   right-canonical after, as `compress` requires, only if the centres of
---   both states are among the sites compressed. A stale centre would give
---   wrong measurement probabilities later, although the state would be
---   right.
+--   The sites that are stacked and compressed are those from the first of
+--   the positions to the last, and the sites from there to the centres of
+--   the two states. Outside them the sum takes the sites of the first state.
+--   These are left-canonical before and right-canonical after, as `compress`
+--   requires, only if the centres of both states are among the sites
+--   compressed. A stale centre would give wrong measurement probabilities
+--   later, although the state would be right.
 --
 --   Two states whose qubits are in different orders are first brought to the
 --   order of the qubits (`inQubitOrder`). This moves sites wherever a qubit
@@ -435,10 +437,10 @@ absorbScalarAt p m
 --
 --   A state with the scalar 0 is the zero vector, and the sum is the other
 --   state.
-addWithin :: (Int, Int) -> MPS -> MPS -> MPS
-addWithin (l0, r0) x y
+addWithin :: [Int] -> MPS -> MPS -> MPS
+addWithin ps x y
   | nSites x /= nSites y = error "addWithin: arity mismatch"
-  | nSites x == 0  = x { scalar = scalar x + scalar y, profile = profile x <> profile y }
+  | null ps        = x { scalar = scalar x + scalar y, profile = profile x <> profile y }
   | scalar x == 0  = y { profile = profile x <> profile y }
   | scalar y == 0  = x { profile = profile x <> profile y }
   | otherwise      = compress (l, r) stacked
@@ -446,8 +448,8 @@ addWithin (l0, r0) x y
     ordered  = log2phys x == log2phys y
     (x', y') = if ordered then (x, y) else (inQubitOrder x, inQubitOrder y)
     moved    = if ordered then [] else misplaced x ++ misplaced y
-    ps       = [l0, r0, center_site x, center_site y] ++ moved
-    (l, r)   = (minimum ps, maximum ps)
+    within   = ps ++ [center_site x, center_site y] ++ moved
+    (l, r)   = (minimum within, maximum within)
     (xs, ys) = (absorbScalarAt l x', absorbScalarAt l y')
     stacked  = xs { scalar  = 1:+0
                   , sites   = stack (l, r) (sites xs) (sites ys)
@@ -458,24 +460,26 @@ addWithin (l0, r0) x y
 --   from the first of those sites to the last (`addWithin`). The sites are
 --   those of the qubits in ψ. Without qubits x and y differ in their scalars
 --   only.
---
---   x and y both carry the profile of ψ, and the decompositions that made ψ
---   were done once. The profile of the sum is therefore that of x, of y and
---   of the compression, less that of ψ. The count of decompositions and the
---   largest bond dimension are exact, and the two weights are exact up to
---   the rounding of the subtraction.
 sumOn :: MPS -> [Int] -> MPS -> MPS -> MPS
-sumOn ψ qs x y = out { profile = Profile (n - n') b (w - w') (e - e') }
+sumOn ψ qs x y = countingOnce ψ (addWithin (map (siteOf ψ) qs) x y)
+
+-- | A state computed from two states that both carry the profile of ψ, with
+--   that profile counted once.
+--
+--   The two terms of a sum were computed from ψ, and the decompositions that
+--   made ψ were done once. The profile of the sum is therefore that of both
+--   terms and of the compression, less that of ψ. The count of
+--   decompositions and the largest bond dimension are exact, and the two
+--   weights are exact up to the rounding of the subtraction.
+countingOnce :: MPS -> MPS -> MPS
+countingOnce ψ s = s { profile = Profile (n - n') b (w - w') (e - e') }
   where
-    ps  = map (siteOf ψ) qs
-    out | null qs   = x { scalar = scalar x + scalar y, profile = profile x <> profile y }
-        | otherwise = addWithin (minimum ps, maximum ps) x y
-    Profile n  b w  e  = profile out
+    Profile n  b w  e  = profile s
     Profile n' _ w' e' = profile ψ
 
 -- | The sum of two states, which may differ at every site.
 addMPS :: MPS -> MPS -> (MPS, Profile)
-addMPS ψ φ = atRest (addWithin (0, max 0 (nSites ψ - 1)) (fresh ψ) (fresh φ))
+addMPS ψ φ = atRest (addWithin [0 .. nSites ψ - 1] (fresh ψ) (fresh φ))
 
 
 --------------------------------------------------------------------------------

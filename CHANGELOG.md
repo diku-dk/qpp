@@ -49,6 +49,10 @@ Renamed in `QPP.MPS`: `svd_compact` is `decompose`; `moveRight` and
 `addWithin`; `apply1Logical` is `gate`; `projectCtrl` is `project`;
 `applyPermute` is `permute`; `scaleMPS` is `scale`; `normalizeSiteOrder` is
 `inQubitOrder`. `Interval` is gone: a range of sites is a pair.
+`addWithin` takes the positions at which its two states may differ, as a
+list, and adds their scalars where the list is empty. `sumOn` is `addWithin`
+at the sites of the given qubits, and `countingOnce` holds its correction of
+the profile.
 `QPP.Semantics.MPS` exports `applyAt` and no longer exports `evalOpAt`,
 `compressRange` and `Interval`.
 
