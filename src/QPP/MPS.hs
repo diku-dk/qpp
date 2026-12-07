@@ -440,7 +440,8 @@ absorbScalarAt p m
 addWithin :: [Int] -> MPS -> MPS -> MPS
 addWithin ps x y
   | nSites x /= nSites y = error "addWithin: arity mismatch"
-  | null ps        = x { scalar = scalar x + scalar y, profile = profile x <> profile y }
+  | null ps        = x { scalar  = scalar x + scalar y
+                       , profile = profile x <> profile y }
   | scalar x == 0  = y { profile = profile x <> profile y }
   | scalar y == 0  = x { profile = profile x <> profile y }
   | otherwise      = compress (l, r) stacked
