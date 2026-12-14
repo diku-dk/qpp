@@ -39,12 +39,12 @@ chain n first middle final = [first] ++ replicate (n-2) middle ++ [final]
 
 -- | Amplitude 1/√2 on the bit strings whose bits are all equal.
 ghzSites :: Int -> [MPS.Site]
-ghzSites n = chain n (site 1 2 [h,0] [0,h]) (site 2 2 [1,0,0,0] [0,0,0,1]) (site 2 1 [1,0] [0,1])
+ghzSites n = chain n (site 2 1 [h,0] [0,h]) (site 2 2 [1,0,0,0] [0,0,0,1]) (site 1 2 [1,0] [0,1])
   where h = 1 / sqrt 2
 
 -- | Amplitude 1 on the bit strings of even parity: a 1 swaps the two states.
 paritySites :: Int -> [MPS.Site]
-paritySites n = chain n (site 1 2 [1,0] [0,1]) (site 2 2 [1,0,0,1] [0,1,1,0]) (site 2 1 [1,0] [0,1])
+paritySites n = chain n (site 2 1 [1,0] [0,1]) (site 2 2 [1,0,0,1] [0,1,1,0]) (site 1 2 [1,0] [0,1])
 
 -- | A product state: every matrix is 1 × 1.
 productSites :: [MPS.Site]
@@ -115,15 +115,15 @@ tensorDiagrams = testGroup "Sites"
         , "[qpp/tn/bond] (r0t0) -- node[qpp/tn/dimension, above] {$2$} (0.5,0);"
         ]
   , testCase "Bond dimensions may differ along the chain" $
-      mathLabels "qpp/tn/dimension" (MPS.showTikZSites [site 1 2 [1,0] [0,1], site 2 3 [1,0,0,0,1,0] [0,0,1,0,0,0], site 3 1 [1,1,1] [0,1,0]])
+      mathLabels "qpp/tn/dimension" (MPS.showTikZSites [site 2 1 [1,0] [0,1], site 3 2 [1,0,0,1,0,0] [0,0,0,0,1,0], site 1 3 [1,1,1] [0,1,0]])
         @?= ["2", "3"]
   , testCase "No sites, no statements" $
       statements (MPS.showTikZSites []) @?= []
   , testCase "Sites that do not fit are an error that names the site" $ do
-      failsWith "site 0 has 2 columns and site 1 has 1 rows"
-        (MPS.showTikZSites [site 1 2 [1,0] [0,1], site 1 1 [1] [0]])
+      failsWith "site 0 has 2 rows and site 1 has 1 columns"
+        (MPS.showTikZSites [site 2 1 [1,0] [0,1], site 1 1 [1] [0]])
       failsWith "the two matrices of site 1 differ in shape"
-        (MPS.showTikZSites [site 1 2 [1,0] [0,1], MPS.Site ((2 H.>< 1) [1,0]) ((2 H.>< 2) [1,0,0,1])])
+        (MPS.showTikZSites [site 2 1 [1,0] [0,1], MPS.Site ((1 H.>< 2) [1,0]) ((2 H.>< 2) [1,0,0,1])])
   ]
 
 ------------------------------------------------------------------------
@@ -198,7 +198,7 @@ automata = testGroup "Automaton"
       contains tex "(r0b0s0) to[qpp/au/upper] node[qpp/au/bit] {$0$} (r0b1s0);"
       contains tex "(r0b0s0) to[qpp/au/lower] node[qpp/au/bit] {$1$} node[qpp/au/weight, below] {$i$} (r0b1s0);"
   , testCase "A weight other than 1 is a label of its own, on the outer side of its arrow" $ do
-      let tex = MPS.showTikZAutomaton [site 2 2 [0,2,3,0] [5,0,0,7]]
+      let tex = MPS.showTikZAutomaton [site 2 2 [0,3,2,0] [5,0,0,7]]
       -- Level arrows: above in the upper half of the row, below in the lower.
       contains tex "(r0b0s0) to node[qpp/au/bit] {$1$} node[qpp/au/weight, above] {$5$} (r0b1s0);"
       contains tex "(r0b0s1) to node[qpp/au/bit] {$1$} node[qpp/au/weight, below] {$7$} (r0b1s1);"

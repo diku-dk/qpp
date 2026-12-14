@@ -51,8 +51,8 @@ mkDiagMPS s ss
       in if ok then DiagMPS s chi ss
          else error "mkDiagMPS: inconsistent bond dimension across sites"
 
--- | Extract diagonal coefficients from an MPS Site. Boundary sites are 1×χ
---   or χ×1; internal sites are taken to be χ×χ diagonal (caller is
+-- | Extract diagonal coefficients from an MPS Site. Boundary sites are χ×1
+--   or 1×χ; internal sites are taken to be χ×χ diagonal (caller is
 --   responsible for `isDiagonalSite`-checking first).
 siteToDiag :: Site -> DiagSite
 siteToDiag (Site x0 x1)
@@ -72,8 +72,9 @@ isDiagonalSite eps (Site x0 x1) =
         in (r == 1) || (c == 1) || (r == c && offDiagSmall)
   in isDiag x0 && isDiag x1
 
--- | Whole-MPS predicate. Boundary sites must be 1×χ / χ×1; internal sites
---   must be square and (numerically) diagonal under @tol (cfg psi)@.
+-- | Whole-MPS predicate. The first site must be χ×1 and the last 1×χ;
+--   internal sites must be square and (numerically) diagonal under
+--   @tol (cfg psi)@.
 isDiagonalMPS :: MPS -> Bool
 isDiagonalMPS psi =
   let n      = nSites psi
@@ -84,8 +85,8 @@ isDiagonalMPS psi =
   in case n of
        0 -> True
        1 -> True   -- 1×1
-       _ -> rows (a0 sLeft) == 1
-         && cols (a0 sRight) == 1
+       _ -> cols (a0 sLeft) == 1
+         && rows (a0 sRight) == 1
          && all (\p -> isDiagonalSite eps (sV ! p)) [1 .. n-2]
 
 -- | Convert an MPS to a DiagMPS. Asserts diagonality. The DiagMPS sites
@@ -97,14 +98,14 @@ toDiagMPS psi
   | not (isDiagonalMPS psi) = error "toDiagMPS: state is not diagonal"
   | otherwise =
       let n   = nSites psi
-          chi = if n == 0 then 0 else cols (a0 (sites psi ! 0))
+          chi = if n == 0 then 0 else rows (a0 (sites psi ! 0))
       in DiagMPS { dScalar  = scalar psi
                  , dBondDim = chi
                  , dSites   = V.map siteToDiag (sites psi)
                  }
 
--- | Embed a DiagMPS as a generic MPS in standard chain form: 1×χ at the
---   left boundary, χ×χ diagonal internally, χ×1 at the right boundary
+-- | Embed a DiagMPS as a generic MPS in standard chain form: χ×1 at the
+--   first site, χ×χ diagonal internally, 1×χ at the last site
 --   (1×1 for n=1). `log2phys` is the identity.
 --
 --   NOTE: the result is generally *not* in canonical form (diagonal cores are
@@ -116,8 +117,8 @@ fromDiagMPS :: DiagMPS -> MPS
 fromDiagMPS dm =
   let n   = dNSites dm
       mk p (DiagSite v0 v1)
-        | p == 0     = Site (H.asRow v0)    (H.asRow v1)
-        | p == n-1   = Site (H.asColumn v0) (H.asColumn v1)
+        | p == 0     = Site (H.asColumn v0) (H.asColumn v1)
+        | p == n-1   = Site (H.asRow v0)    (H.asRow v1)
         | otherwise  = Site (H.diag v0)     (H.diag v1)
       sV  = V.imap mk (dSites dm)
       idm = V.generate n id

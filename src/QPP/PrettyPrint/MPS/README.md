@@ -54,9 +54,9 @@ sites :: [MPS.Site]
 sites = [first, middle, middle, final]
   where
     h      = 1 / sqrt 2
-    first  = MPS.Site ((1><2) [h,0])     ((1><2) [0,h])
+    first  = MPS.Site ((2><1) [h,0])     ((2><1) [0,h])
     middle = MPS.Site ((2><2) [1,0,0,0]) ((2><2) [0,0,0,1])
-    final  = MPS.Site ((2><1) [1,0])     ((2><1) [0,1])
+    final  = MPS.Site ((1><2) [1,0])     ((1><2) [0,1])
 
 main :: IO ()
 main = do
@@ -99,8 +99,8 @@ by `QPP.PrettyPrint.MPS` only.
 Site `j` stands at the horizontal position `j`. Bond `k` is the bond between
 sites `k-1` and `k`, at `k - 1/2`, so bond 0 is the open bond before the
 first site and bond `n` the open bond after the last of `n` sites. `D_k` is
-its dimension: the number of rows of the matrices of site `k` and the number
-of columns of those of site `k-1`.
+its dimension: the number of columns of the matrices of site `k` and the
+number of rows of those of site `k-1`.
 
 Every row is drawn on this grid, so what stands above one another belongs
 together: the automaton states of bond `k` stand above the bond `k` of a
@@ -181,7 +181,8 @@ numbers.
 - Bond `k` has a column of `D_k` automaton states, one for each index of the
   bond, with index 0 at the top.
 - For each nonzero entry `(r, c)` of the matrix of bit `b` at site `j`, an
-  arrow leads from state `r` of bond `j` to state `c` of bond `j+1`. The
+  arrow leads from state `c` of bond `j` to state `r` of bond `j+1`: the
+  columns of a site matrix are the old states and its rows the new ones. The
   bit `b` is the label on the arrow, and the entry is the weight of the
   arrow. A weight other than 1 is a second label beside the arrow, in the
   weight color, on the side away from the axis of the row. A digit on an

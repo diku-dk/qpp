@@ -6,10 +6,17 @@
 --   one for each value of its bit, and the amplitude of the bit string
 --   b₀…bₙ₋₁ is the matrix product
 --
---   >  scalar · A₀^{b₀} A₁^{b₁} ⋯ Aₙ₋₁^{bₙ₋₁}
+--   >  scalar · Aₙ₋₁^{bₙ₋₁} ⋯ A₁^{b₁} A₀^{b₀}
 --
---   which starts with one row and ends with one column. The number of rows
---   of the matrices of site j is the /bond dimension/ at bond j.
+--   The matrix of qubit 0 stands on the right, as the first of a composition
+--   of maps does. The matrices of site 0 have one column and those of site
+--   n-1 one row. A matrix of site j has one column for each value of bond j,
+--   the bond before the site, and one row for each value of bond j+1, the
+--   bond after it. The number of columns of the matrices of site j is the
+--   /bond dimension/ at bond j.
+--
+--   Most of the literature writes the product in the order of the sites,
+--   A₀^{b₀} ⋯ Aₙ₋₁^{bₙ₋₁}. Its matrices are the transposes of the ones here.
 --
 --   == The operations of the semantics
 --
@@ -25,8 +32,9 @@
 --
 --   == Canonical form
 --
---   A site is /left-canonical/ if A⁰†A⁰ + A¹†A¹ = I and /right-canonical/ if
---   A⁰A⁰† + A¹A¹† = I. Every state is kept in /canonical form/: the sites
+--   A site is /left-canonical/ if A⁰A⁰† + A¹A¹† = I and /right-canonical/ if
+--   A⁰†A⁰ + A¹†A¹ = I. Left and right are places in the chain, where qubit 0
+--   is on the left. Every state is kept in /canonical form/: the sites
 --   before the /centre/ `center_site` are left-canonical, and the sites after
 --   it are right-canonical. The singular values of the centre and a
 --   neighbour, contracted, are then the Schmidt coefficients of the state at
@@ -86,7 +94,7 @@ import GHC.Stack (HasCallStack)
 --------------------------------------------------------------------------------
 
 -- | A site: the matrix of the bit 0 and the matrix of the bit 1. Both have
---   one row for each value of the bond before the site and one column for
+--   one column for each value of the bond before the site and one row for
 --   each value of the bond after it.
 data Site = Site { a0 :: !CMat, a1 :: !CMat } deriving (Show,Eq)
 
@@ -121,9 +129,9 @@ ket bs = MPS { scalar = 1:+0, sites = V.fromList (map site bs), center_site = 0
              in Site ((1><1) [v0]) ((1><1) [1-v0])
     order  = V.generate (length bs) id
 
--- | The bond dimensions D₀,…,Dₙ₋₁: the number of rows of each site.
+-- | The bond dimensions D₀,…,Dₙ₋₁: the number of columns of each site.
 bondDimensions :: MPS -> Vector Int
-bondDimensions = fmap (rows . a0) . sites
+bondDimensions = fmap (cols . a0) . sites
 
 maxBondDimension :: MPS -> Int
 maxBondDimension = maximum . V.toList . bondDimensions
@@ -231,15 +239,18 @@ project v q ψ = gate (MS.measureProjection 1 0 v) q (moveCenter (siteOf ψ q) �
 (.*.) :: CMat -> CMat -> CMat
 (.*.) = (H.<>) -- HMatrix <> conflicts with Prelude.<>
 
--- | Two neighbouring sites contracted over their bond:
+-- | Two neighbouring sites contracted over their bond, with the matrices A
+--   of the first site and B of the second:
 --
---   >      [ A⁰ ]             [ A⁰B⁰  A⁰B¹ ]
---   >  Θ = [ A¹ ] [ B⁰ B¹ ] = [ A¹B⁰  A¹B¹ ]
+--   >      [ B⁰ ]             [ B⁰A⁰  B⁰A¹ ]
+--   >  Θ = [ B¹ ] [ A⁰ A¹ ] = [ B¹A⁰  B¹A¹ ]
 --
---   The two sites enter every amplitude through one of the four blocks, so
---   two other sites with the same Θ represent the same state.
+--   The rows of Θ belong to the bit of the second site and to the bond after
+--   it, and the columns to the bit of the first site and to the bond before
+--   it. The two sites enter every amplitude through one of the four blocks,
+--   so two other sites with the same Θ represent the same state.
 theta :: Site -> Site -> CMat
-theta a b = (a0 a === a1 a) .*. (a0 b ||| a1 b)
+theta a b = (a0 b === a1 b) .*. (a0 a ||| a1 a)
 
 -- | s descending. Return first i with s!i < cutoff, or n if none.
 --   Locates the truncation rank in a singular-value spectrum.
@@ -295,9 +306,9 @@ stateProfile m p =
   in p { discardedWeight = c*c * discardedWeight p, normError = c * normError p }
 
 -- | One step on the sites j and j+1. With their Θ decomposed as U Σ V†, the
---   upper and the lower block of the left factor replace site j, and the
---   left and the right block of the right factor replace site j+1. The
---   factors are U and ΣV† if the centre goes to site j+1, and UΣ and V† if
+--   left and the right block of the right factor replace site j, and the
+--   upper and the lower block of the left factor replace site j+1. The
+--   factors are UΣ and V† if the centre goes to site j+1, and U and ΣV† if
 --   it goes to site j. The product of the new sites is Θ again, up to what a
 --   truncation leaves out, and the bond between them has as many values as
 --   singular values were kept.
@@ -314,7 +325,7 @@ stepWith f j c ψ
   | j < 0 || j+1 >= nSites ψ =
       error ("step: sites " ++ show j ++ " and " ++ show (j+1) ++ " of " ++ show (nSites ψ))
   | otherwise =
-      ψ { sites       = sites ψ // [(j, Site upper lower), (j+1, Site left right)]
+      ψ { sites       = sites ψ // [(j, Site left right), (j+1, Site upper lower)]
         , center_site = c
         , profile     = profile ψ <> stateProfile ψ p }
   where
@@ -322,8 +333,8 @@ stepWith f j c ψ
     ((u,s,v), p) = decompose (cfg ψ) θ
     σ            = H.complex s
     (lhs, rhs)
-      | c == j    = (u * H.asRow σ, tr v)        -- UΣ and V†
-      | otherwise = (u, H.asColumn σ * tr v)     -- U and ΣV†
+      | c == j    = (u, H.asColumn σ * tr v)     -- U and ΣV†
+      | otherwise = (u * H.asRow σ, tr v)        -- UΣ and V†
     (upper, lower) = (H.takeRows    dl lhs, H.dropRows    dl lhs) where dl = rows θ `div` 2
     (left, right)  = (H.takeColumns dr rhs, H.dropColumns dr rhs) where dr = cols θ `div` 2
 
@@ -382,8 +393,8 @@ compress (l, r) ψ
 -- | The sites of the sum of two chains that have the same sites outside the
 --   sites l..r. At the sites l..r the matrices of the two are placed
 --
---   >  [ A  B ]      [ A  0 ]      [ A ]
---   >                [ 0  B ]      [ B ]
+--   >  [ A ]      [ A  0 ]      [ A  B ]
+--   >  [ B ]      [ 0  B ]
 --
 --   at site l, at the sites between and at site r, and they are added if l
 --   and r are one site. The matrix product for a bit string then holds the
@@ -398,8 +409,8 @@ stack (l, r) as bs = V.imap site as
       where
         b = bs ! p
         place | l == r    = (+)
-              | p == l    = (|||)
-              | p == r    = (===)
+              | p == l    = (===)
+              | p == r    = (|||)
               | otherwise = \x y -> diagBlock [x, y]
 
 -- | Multiply the site at position p by the scalar of the state, which
@@ -524,7 +535,7 @@ swapSites j ψ0
     ψ        = moveCenter j ψ0
     (qa, qb) = (phys2log ψ ! j, phys2log ψ ! (j+1))
 
--- | Θ with the bits of its two sites exchanged: the blocks A⁰B¹ and A¹B⁰
+-- | Θ with the bits of its two sites exchanged: the blocks B⁰A¹ and B¹A⁰
 --   change places.
 exchangeBits :: CMat -> CMat
 exchangeBits θ = H.fromBlocks [[block 0 0, block 1 0],
@@ -572,8 +583,8 @@ tensorMPS x y
 
 instance HasTensorProduct MPS where (⊗) a b = fst (tensorMPS a b)
 
--- | The inner product ⟨x|y⟩, by a fold over the sites from the last to the
---   first. Two states in different orders are first brought to the order of
+-- | The inner product ⟨x|y⟩, by a fold over the sites from the first to the
+--   last. Two states in different orders are first brought to the order of
 --   the qubits.
 innerMPS :: HasCallStack => MPS -> MPS -> ComplexT
 innerMPS x0 y0
@@ -582,10 +593,12 @@ innerMPS x0 y0
   where
     (x, y) | log2phys x0 == log2phys y0 = (x0, y0)
            | otherwise                  = (inQubitOrder x0, inQubitOrder y0)
-    e0 = foldl' fold ((1><1) [1:+0]) [nSites x - 1, nSites x - 2 .. 0]
-    -- e maps the bond of x after site p to that of y. The matrices of a site
-    -- map the bond before it to the bond after it, so site p takes e to
-    -- Σ_s y_s · e · x_s†, the map at the bond before the site.
+    e0 = foldl' fold ((1><1) [1:+0]) [0 .. nSites x - 1]
+    -- e is Σ v_y v_x† over the bits of the sites before site p, where v_x
+    -- and v_y are the products of the matrices that those bits select in x
+    -- and in y: column vectors at the bond before the site. The matrices of
+    -- a site map the bond before it to the bond after it, so site p takes e
+    -- to Σ_s y_s · e · x_s†, the same sum at the bond after the site.
     fold e p =
       let Site xa0 xa1 = sites x ! p
           Site ya0 ya1 = sites y ! p
@@ -654,7 +667,9 @@ measure1Profiled (_,_,[]) _ = error "measure1: empty RNG"
 --   given a mixed-canonical MPS at center @c@, sweep right from @c@ to @n-1@
 --   maintaining a running matrix product @B@ as the left boundary, then sweep
 --   left from @c-1@ to @0@ where the boundary has collapsed to a vector. No
---   SVDs; matmul for the right sweep, matvec for the left sweep.
+--   SVDs; matmul for the right sweep, matvec for the left sweep. @B@ has a
+--   column for each value of the bond before the centre, and each site of
+--   the right sweep multiplies it from the left.
 --   Outcomes are returned head-most-recent, matching @Measure [0..n-1]@:
 --   @outs = [b_0, b_1, ..., b_{n-1}]@ with @b_0@ at the head (last bit
 --   processed by the @reverse ks@ fold).
@@ -662,7 +677,7 @@ sampleAll :: HasCallStack => MPS -> RNG -> (Outcomes, RNG)
 sampleAll psi rng0
   | n == 0    = ([], rng0)
   | otherwise =
-      let chiC  = rows (a0 (sites psi ! c))
+      let chiC  = cols (a0 (sites psi ! c))
           bInit = H.complex (H.ident chiC :: H.Matrix Double) :: CMat
           (bEnd, rng1, rightPairs) =
             foldl' rightStep (bInit, rng0, []) [c .. n-1]
@@ -682,8 +697,8 @@ sampleAll psi rng0
     rightStep (_, [], _)     _ = error "sampleAll: empty RNG"
     rightStep (b, r:rs, acc) p =
       let Site x0 x1 = sites psi ! p
-          m0  = b .*. x0
-          m1  = b .*. x1
+          m0  = x0 .*. b
+          m1  = x1 .*. b
           w0  = frob2 m0
           w1  = frob2 m1
           tot = w0 + w1
@@ -699,8 +714,8 @@ sampleAll psi rng0
     leftStep (_, [], _)     _ = error "sampleAll: empty RNG"
     leftStep (v, r:rs, acc) p =
       let Site x0 x1 = sites psi ! p
-          u0  = x0 #> v
-          u1  = x1 #> v
+          u0  = v <# x0
+          u1  = v <# x1
           w0  = realPart (dot u0 u0)   -- dot conjugates left arg => ‖u‖²
           w1  = realPart (dot u1 u1)
           tot = w0 + w1
@@ -737,7 +752,7 @@ toSparseMat eps maxTerms t0 =
               -> PriorityQ.MinPQueue Double (Integer, CVec)
               -> PriorityQ.MinPQueue Double (Integer, CVec)
             extend1 (s,a) (!idx,!v) beam0 =
-              let !v' = v <# a
+              let !v' = a #> v
                   !w2 = realPart $ dot v' v'
               in  if w2 <= eps2
                     then beam0 -- Continuing on this path cannot yield amplitude larger than eps2
@@ -792,8 +807,8 @@ mpsToDenseVec mps =
   let n = nSites mps
       fold !t p =
         let Site x0 x1 = sites mps ! p
-            t0 = t .*. H.tr' x0
-            t1 = t .*. H.tr' x1
+            t0 = t .*. x0
+            t1 = t .*. x1
         in t0 H.=== t1
       vPhys = H.scale (scalar mps) $
                 foldl' fold ((1><1) [1:+0]) [n-1, n-2 .. 0]

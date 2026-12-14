@@ -89,9 +89,9 @@ circuitElements = QC.QCirc 3
 --   amplitude 1/√n on the bit strings with exactly one 1; its bond indices
 --   count the ones, 0 or 1.
 ghzSites, wSites :: Int -> [MPS.Site]
-ghzSites n = chain n (site 1 2 [h,0] [0,h]) (site 2 2 [1,0,0,0] [0,0,0,1]) (site 2 1 [1,0] [0,1])
+ghzSites n = chain n (site 2 1 [h,0] [0,h]) (site 2 2 [1,0,0,0] [0,0,0,1]) (site 1 2 [1,0] [0,1])
   where h = 1 / sqrt 2
-wSites n = chain n (site 1 2 [c,0] [0,c]) (site 2 2 [1,0,0,1] [0,1,0,0]) (site 2 1 [0,1] [1,0])
+wSites n = chain n (site 2 1 [c,0] [0,c]) (site 2 2 [1,0,0,1] [0,0,1,0]) (site 1 2 [0,1] [1,0])
   where c = 1 / sqrt (fromIntegral n)
 
 site :: Int -> Int -> [Q.ComplexT] -> [Q.ComplexT] -> MPS.Site

@@ -51,17 +51,19 @@ import QPP.Util (toBits')
 isoTol :: Double
 isoTol = 1e-8
 
--- | ‖A₀†A₀ + A₁†A₁ − I‖₁ — zero for a left isometry.
+-- | ‖A₀A₀† + A₁A₁† − I‖₁ — zero for a left isometry, a site before the
+--   centre. Its rows belong to the bond after the site.
 leftIsoDefect :: Site -> Double
 leftIsoDefect (Site x0 x1) =
-  let g = (H.tr x0 H.<> x0) + (H.tr x1 H.<> x1)
-  in mDiff g (identCMat (H.cols x0))
-
--- | ‖A₀A₀† + A₁A₁† − I‖₁ — zero for a right isometry.
-rightIsoDefect :: Site -> Double
-rightIsoDefect (Site x0 x1) =
   let g = (x0 H.<> H.tr x0) + (x1 H.<> H.tr x1)
   in mDiff g (identCMat (H.rows x0))
+
+-- | ‖A₀†A₀ + A₁†A₁ − I‖₁ — zero for a right isometry, a site after the
+--   centre. Its columns belong to the bond before the site.
+rightIsoDefect :: Site -> Double
+rightIsoDefect (Site x0 x1) =
+  let g = (H.tr x0 H.<> x0) + (H.tr x1 H.<> x1)
+  in mDiff g (identCMat (H.cols x0))
 
 -- | All isometry violations of the claimed canonical form, as (site, side,
 --   defect) triples. Empty iff `center_site` is a valid orthogonality center.
@@ -341,17 +343,21 @@ canonicalSumTests = testGroup "A sum is compressed in canonical form"
   , testCase "the bond dimensions kept do not depend on the threshold" $ do
       -- The Fourier transform of three basis states has Schmidt values down
       -- to 1e-6, and its gates have exact phases, so nothing lies between
-      -- the Schmidt values and the machine precision. Every threshold in
+      -- the Schmidt values and the rounding of the run. Every threshold in
       -- that gap must keep the Schmidt rank 3. A threshold on the singular
       -- values of the first sweep of a compression, which are not Schmidt
       -- values, kept 4.
+      --
+      -- The rounding of the run leaves singular values of up to about 2e-14
+      -- times the largest: a threshold of 1e-14 keeps 5 of them, and one of
+      -- 2e-14 or more keeps the 3. The thresholds therefore start at 1e-13.
       let n      = 32
           xs     = [12345678, 9101112, 13141516] :: [Integer]
           three  = (1 / sqrt 3) .* foldr1 (.+) [ket (toBits' n x) | x <- xs]
           kept t = maxBondDim . snd $
                      applyProfiled (evalOp (qft n))
                                    (three { cfg = defaultCfg { tol = t } })
-      map kept [1e-14, 1e-13, 1e-12, 1e-11, 1e-10] @?= [3, 3, 3, 3, 3]
+      map kept [1e-13, 1e-12, 1e-11, 1e-10] @?= [3, 3, 3, 3]
   ]
 
 -- | After any operator on a basis state, every stored bond dimension is the

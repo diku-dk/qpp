@@ -20,7 +20,8 @@
 --   and unrolls it over the bit string. Bond @k@ has a column of @D_k@
 --   automaton states, one for each index of the bond. For each nonzero entry
 --   @(r, c)@ of the matrix of bit @b@ at site @j@ an arrow labelled @b@ leads
---   from state @r@ of bond @j@ to state @c@ of bond @j+1@. The entry is the
+--   from state @c@ of bond @j@ to state @r@ of bond @j+1@: the columns of a
+--   site matrix are the old states and its rows the new ones. The entry is the
 --   weight of the arrow. A weight other than 1 is a second label beside the
 --   arrow, in a colour of its own, so that a digit on an arrow is always a
 --   bit.
@@ -79,7 +80,7 @@ showTikZAutomaton ss = showTikZRows [] [Automaton [] ss]
 
 -- | Rows from top to bottom on one grid, with a cut at each of the given
 --   bonds. The sites of a row must fit: the matrices of a site have one
---   shape, and as many columns as the next site's have rows.
+--   shape, and as many rows as the next site's have columns.
 showTikZRows :: [Int] -> [DiagramRow] -> String
 showTikZRows cuts rs =
   unlines (["\\begin{tikzpicture}[qpp/tn/picture]"] ++ map ("  " ++) (cutLines ++ concat placed))
@@ -136,16 +137,16 @@ drawRow cuts i row = case row of
 -- The bond dimensions D_0 .. D_n of a list of sites.
 bondDims :: String -> [Site] -> [Int]
 bondDims _ [] = []
-bondDims what ss@(s : _) = rows (a0 s) : zipWith check [0 :: Int ..] ss
+bondDims what ss@(s : _) = cols (a0 s) : zipWith check [0 :: Int ..] ss
   where
     check j (Site m0 m1)
       | (rows m0, cols m0) /= (rows m1, cols m1) =
           error (what ++ ": the two matrices of site " ++ show j ++ " differ in shape")
       | otherwise = case drop (j + 1) ss of
-          Site n0 _ : _ | rows n0 /= cols m0 ->
-            error (what ++ ": site " ++ show j ++ " has " ++ show (cols m0)
-                   ++ " columns and site " ++ show (j + 1) ++ " has " ++ show (rows n0) ++ " rows")
-          _ -> cols m0
+          Site n0 _ : _ | cols n0 /= rows m0 ->
+            error (what ++ ": site " ++ show j ++ " has " ++ show (rows m0)
+                   ++ " rows and site " ++ show (j + 1) ++ " has " ++ show (cols n0) ++ " columns")
+          _ -> rows m0
 
 -- A chain of nodes with bonds and physical legs. The bonds at the two ends
 -- are open; they are drawn like the others, when their dimension is not 1.
@@ -201,15 +202,17 @@ drawAutomaton prefix names ss = Drawn (half + 1.0) (-half - 0.6) (states ++ star
     bits = [ "\\node[qpp/tn/index] at " ++ point (fromIntegral j) (half + 0.75) ++ " {$b_{" ++ show j ++ "}$};"
            | j <- [0 .. n - 1] ]
     steps = concat (zipWith3 siteSteps [0 :: Int ..] ss (zip dims (drop 1 dims)))
+    -- An arrow leads from the state `old` of bond j to the state `new` of
+    -- bond j+1, and its weight is the entry in row `new` and column `old`.
     siteSteps j (Site m0 m1) (dl, dr) =
-      [ "\\draw[qpp/au/step] (" ++ node j r ++ ") to" ++ bend ++ " node[qpp/au/bit" ++ slanted ++ "] {$"
-        ++ show b ++ "$}" ++ weight ++ " (" ++ node (j + 1) c ++ ");"
-      | r <- [0 .. dl - 1], c <- [0 .. dr - 1]
+      [ "\\draw[qpp/au/step] (" ++ node j old ++ ") to" ++ bend ++ " node[qpp/au/bit" ++ slanted ++ "] {$"
+        ++ show b ++ "$}" ++ weight ++ " (" ++ node (j + 1) new ++ ");"
+      | old <- [0 .. dl - 1], new <- [0 .. dr - 1]
       , (b, m, other) <- [(0 :: Int, m0, m1), (1, m1, m0)]
-      , let e = m `atIndex` (r, c), present e
-      , let (hl, hr) = (height dl r, height dr c)
+      , let e = m `atIndex` (new, old), present e
+      , let (hl, hr) = (height dl old, height dr new)
             -- Two bits between the same pair of states bend apart.
-            bent = present (other `atIndex` (r, c))
+            bent = present (other `atIndex` (new, old))
             bend | not bent  = ""
                  | b == 0    = "[qpp/au/upper]"
                  | otherwise = "[qpp/au/lower]"

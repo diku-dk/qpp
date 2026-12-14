@@ -2,6 +2,32 @@
 
 ## Unreleased
 
+### The site matrices of a matrix product state are applied from right to left
+
+The amplitude of the bit string b₀…bₙ₋₁ is now the matrix product
+`scalar · Aₙ₋₁^{bₙ₋₁} ⋯ A₁^{b₁} A₀^{b₀}`, with the matrix of qubit 0 on the
+right. It was `scalar · A₀^{b₀} A₁^{b₁} ⋯ Aₙ₋₁^{bₙ₋₁}`. A matrix of
+`QPP.MPS.Site` is the transpose of what it was: it has one column for each
+value of the bond before its site and one row for each value of the bond
+after it, so a site matrix maps the old bond to the new one, as an operator
+maps a ket.
+
+| What | Before | Now |
+|---|---|---|
+| The matrices of site 0 | one row | one column |
+| The matrices of site n-1 | one column | one row |
+| `bondDimensions` | the number of rows of each site | the number of columns of each site, the same numbers |
+| A left-canonical site | A⁰†A⁰ + A¹†A¹ = I | A⁰A⁰† + A¹A¹† = I |
+| A right-canonical site | A⁰A⁰† + A¹A¹† = I | A⁰†A⁰ + A¹†A¹ = I |
+| The sum of two chains at the sites l..r (`stack`) | `[A B]` at site l, `[A; B]` at site r | `[A; B]` at site l, `[A B]` at site r |
+| `Automaton` and `showTikZAutomaton` | entry `(r, c)` is an arrow from state `r` to state `c` | entry `(r, c)` is an arrow from state `c` to state `r` |
+| `fromDiagMPS` | a row at the first site, a column at the last | a column at the first site, a row at the last |
+
+Left and right still name places in the chain, where qubit 0 is on the left.
+The states, the bond dimensions, the centre and every function that takes
+qubits or positions of sites are unchanged. Code that builds a `Site` by hand
+or reads the fields `a0` and `a1` has to transpose its matrices.
+
 ### `applyOp` is a name of every backend
 
 Every backend defines `applyOp :: QOp -> StateT -> StateT`, with
