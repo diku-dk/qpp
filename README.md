@@ -90,12 +90,11 @@ import qualified QPP.QCirc as QC
 
 QC.printQCirc (QC.fromQOp (qft 3))
 -- qubits: 3
--- H @ [2]
--- C ((Phase (1 % 4) ⊗ R Z (1 % 2))) @ [1,2]
--- C ((I ⊗ (Phase (1 % 8) ⊗ R Z (1 % 4)))) @ [0,1,2]
--- H @ [1]
--- C ((Phase (1 % 4) ⊗ R Z (1 % 2))) @ [0,1]
 -- H @ [0]
+-- C ((C (Phase (1 % 2)) ⊗ C (Phase (1 % 4)))) @ [0,1,2]
+-- H @ [1]
+-- C (C (Phase (1 % 2))) @ [1,2]
+-- H @ [2]
 -- Permute [2,1,0] @ [0,1,2]
 ```
 
@@ -127,11 +126,14 @@ quantikz fragment of the circuit to `output/qft4/qcirc*`, as extracted and after
 
 - `QC.flatten` splits every gate into elementary gates: an atom (`X`, `Y`, `Z`, `H`,
   `SX`, `R`, `Permute`, `Phase`) under zero or more controls, or a diagonal gate.
-  Atoms under controls stay as written. A composite diagonal operator, such as
-  `Phase a ⊕ Phase b` or the QFT's `C (Phase (θ/2) ⊗ R Z θ)`, becomes one canonical
-  gate: a balanced `⊕`-tree of phases over its wires in ascending order, with the
-  global phase split off as a gate on no wires. So `Phase a ⊕ Phase b` becomes
-  `Phase a` and `C (Phase (b-a))`, and the controlled phase becomes `C (C (Phase θ))`.
+  Atoms under controls stay as written, but the wires of a controlled phase are put
+  in ascending order. A tensor product is split into its factors, also under a
+  control, so the QFT's `C (C (Phase a) ⊗ C (Phase b))` becomes two controlled
+  phases. Any other composite diagonal operator, such as `Phase a ⊕ Phase b` or
+  `C (Phase (θ/2) ⊗ R Z θ)`, becomes one canonical gate: a balanced `⊕`-tree of
+  phases over its wires in ascending order, with the global phase split off as a
+  gate on no wires. So `Phase a ⊕ Phase b` becomes `Phase a` and `C (Phase (b-a))`,
+  and `C (Phase (θ/2) ⊗ R Z θ)` becomes the controlled phase `C (C (Phase θ))`.
   Anything else is unfolded: `C` distributes over `∘` and `⊗`, adjoints are resolved,
   and a non-diagonal `a ⊕ b` becomes X-conjugated controls of `a` followed by
   controls of `b`.
@@ -158,16 +160,16 @@ quantikz fragment of the circuit to `output/qft4/qcirc*`, as extracted and after
 ```haskell
 QC.printQCirc (QC.simplify (QC.fromQOp (qft 4)))
 -- qubits: 4
--- H @ [3]
--- C (C (Phase (1 % 2))) @ [2,3]
--- C (C (Phase (1 % 4))) @ [1,3]
--- C (C (Phase (1 % 8))) @ [0,3]
--- H @ [2]
--- C (C (Phase (1 % 2))) @ [1,2]
--- C (C (Phase (1 % 4))) @ [0,2]
--- H @ [1]
--- C (C (Phase (1 % 2))) @ [0,1]
 -- H @ [0]
+-- C (C (Phase (1 % 2))) @ [0,1]
+-- C (C (Phase (1 % 4))) @ [0,2]
+-- C (C (Phase (1 % 8))) @ [0,3]
+-- H @ [1]
+-- C (C (Phase (1 % 2))) @ [1,2]
+-- C (C (Phase (1 % 4))) @ [1,3]
+-- H @ [2]
+-- C (C (Phase (1 % 2))) @ [2,3]
+-- H @ [3]
 -- Permute [3,2,1,0] @ [0,1,2,3]
 ```
 
@@ -190,13 +192,13 @@ box. Angles are shown as multiples of π.
 
 ```haskell
 QC.printQCircDiagram (QC.simplify (QC.fromQOp (qft 4)))
--- q0: ───────────────────────●──────────────────●──────────●─────H──Perm[3,2,1,0]──
---                            │                  │          │              │
--- q1: ───────────────●───────┼──────────●───────┼─────H──P(π/2)──────────#1────────
---                    │       │          │       │                         │
--- q2: ───────●───────┼───────┼─────H──P(π/2)──P(π/4)─────────────────────#2────────
+-- q0: ──H────●───────●───────●──────────────────────────────────────Perm[3,2,1,0]──
 --            │       │       │                                            │
--- q3: ──H──P(π/2)──P(π/4)──P(π/8)────────────────────────────────────────#3────────
+-- q1: ─────P(π/2)────┼───────┼─────H────●───────●────────────────────────#1────────
+--                    │       │          │       │                         │
+-- q2: ─────────────P(π/4)────┼────────P(π/2)────┼─────H────●─────────────#2────────
+--                            │                  │          │              │
+-- q3: ─────────────────────P(π/8)─────────────P(π/4)─────P(π/2)──H───────#3────────
 ```
 
 `QC.printQCircDiagramVertical` draws the same layout with the wires as columns and

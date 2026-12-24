@@ -58,13 +58,13 @@ fromQOpTests = testGroup "fromQOp fixed cases"
       QC.fromQOp (R (Id 1) (1 % 2)) @?= QCirc 1 [Gate (Phase ((-1) % 4)) []]
   , testCase "a buried composition is lifted into layers" $
       QC.fromQOp (X ⊗ (H ∘ Z)) @?= QCirc 2 [Gate Z [1], Gate H [1], Gate X [0]]
-  , testCase "qft 3: three Hadamards, three controlled phases, one permutation" $ do
-      let QCirc n gs = QC.fromQOp (qft 3)
-      n @?= 3
-      length gs @?= 7
-      length [ () | Gate H _ <- gs ] @?= 3
-      length [ () | Gate (C _) _ <- gs ] @?= 3
-      last gs @?= Gate (Permute [2,1,0]) [0,1,2]
+  , testCase "qft 3: a Hadamard on each wire and its controlled phases, one permutation" $ do
+      let p k = C (Phase (2 / 2 ^ (k :: Int)))
+      QC.fromQOp (qft 3) @?= QCirc 3
+        [ Gate H [0], Gate (C (p 2 ⊗ p 3)) [0,1,2]
+        , Gate H [1], Gate (C (p 2)) [1,2]
+        , Gate H [2]
+        , Gate (Permute [2,1,0]) [0,1,2] ]
   ]
 
 toQOpTests :: TestTree
@@ -392,6 +392,9 @@ flattenCases =
   , testCase "a controlled phase gate is one canonical controlled phase" $
       flat [Gate (C (Phase (1 % 4) ⊗ R Z (1 % 2))) [2,0]]
         @?= [Gate (C (C (Phase (1 % 2)))) [0,2]]
+  , testCase "a controlled product of phase gates is one gate for each" $
+      flat [Gate (C (C (Phase (1 % 2)) ⊗ (C (Phase (1 % 4)) ⊗ Z))) [0,1,2,3]]
+        @?= [Gate (C (C (Phase (1 % 2)))) [0,1], Gate (C (C (Phase (1 % 4)))) [0,2], Gate (C Z) [0,3]]
   , testCase "a sum of phases splits a global phase off a P gate" $
       flat [Gate (Phase (1 % 3) ⊕ Phase (1 % 2)) [0]]
         @?= [Gate (Phase (1 % 3)) [], Gate (C (Phase (1 % 6))) [0]]
@@ -544,7 +547,7 @@ simplifyCases =
   [ testCase "qft 4: elementary gates and one trailing permutation" $ do
       let QCirc n gs = QC.simplify (QC.fromQOp (qft 4))
       n @?= 4
-      length gs @?= 11
+      map QC.gateWires gs @?= [[0], [0,1], [0,2], [0,3], [1], [1,2], [1,3], [2], [2,3], [3], [0,1,2,3]]
       assertBool "elementary" (all QC.elementary gs)
       last gs @?= Gate (Permute [3,2,1,0]) [0,1,2,3]
   , testProperty "idempotent on extracted circuits" $

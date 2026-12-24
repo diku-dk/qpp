@@ -7,9 +7,11 @@
 --   Diagonal gates form a gate class of their own. A composite diagonal
 --   operator is kept as one gate and put into a canonical form: a balanced
 --   direct-sum tree of phases over ascending wires, with its global phase
---   split off into a gate on no wires. Equal diagonals are then equal terms,
---   and two diagonal gates on the same wires fuse by adding phases. Atoms
---   under controls, such as @C (R Z t)@ or @C Z@, are kept as written.
+--   split off into a gate on no wires. Equal diagonals in this form are equal
+--   terms, and two diagonal gates on the same wires fuse by adding phases.
+--   Atoms under controls, such as @C (R Z t)@ or @C Z@, are kept as written,
+--   but the wires of a controlled phase are put in ascending order. A tensor
+--   product is first split into its factors.
 module QPP.QCirc.Rewrite
   ( flatten, elementary
   , compact
@@ -43,8 +45,10 @@ import QPP.Util (reduceAngle)
 --   @a ⊕ b@ becomes @X@-conjugated controls of @a@ followed by controls of
 --   @b@ on the selector wire. A composite diagonal operator, controls
 --   included, becomes one canonical diagonal gate instead, unless it is wider
---   than 'maxDiagonalWires'. Identity padding disappears, so idle wires
---   inside a control are dropped as well. Rotation axes are kept as written.
+--   than 'maxDiagonalWires' or a tensor product of operators on wires: the
+--   controlled phases @C (p 2 ⊗ p 3)@ of the QFT become two gates. Identity
+--   padding disappears, so idle wires inside a control are dropped as well.
+--   Rotation axes are kept as written.
 flatten :: QCirc -> QCirc
 flatten (QCirc n gs) = QCirc n (concatMap (\(Gate g ws) -> unfold [] g ws) gs)
 
@@ -54,14 +58,19 @@ unfold cs g ws = case g of
   Id _          -> []
   Adjoint a     -> unfold cs (dagger a) ws
   C a           -> unfold (cs ++ [c]) a targets
+  Tensor a b | op_qubits a > 0, op_qubits b > 0 -> factors a b
   _ | not (atom g), diagonal g, Just gates <- canonical -> gates
   Compose a b   -> unfold cs b ws ++ unfold cs a ws
-  Tensor a b    -> let (wa, wb) = splitAt (op_qubits a) ws
-                   in unfold cs a wa ++ unfold cs b wb
+  Tensor a b    -> factors a b     -- One factor is a scalar, on no wires.
   DirectSum a b -> conjugated (unfold (cs ++ [c]) a targets) ++ unfold (cs ++ [c]) b targets
   _             -> maybeToList (compactGate controlled)  -- An atom, kept as written.
   where
-    controlled = Gate (iterate C g !! length cs) (cs ++ ws)
+    factors a b = let (wa, wb) = splitAt (op_qubits a) ws in unfold cs a wa ++ unfold cs b wb
+    controlled = Gate (iterate C g !! length cs) (controls ++ ws)
+    -- A controlled phase is symmetric in its wires: they are put in ascending order.
+    controls = case g of
+      Phase _ -> sort cs
+      _       -> cs
     -- The support of the controlled gate bounds the width of its phase list.
     -- Compaction first, so that identity padding does not widen the list.
     canonical
