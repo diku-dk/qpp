@@ -495,6 +495,9 @@ fuseCases =
   , testCase "rotation axes follow their wires" $
       fu 2 [Gate (R (X ⊗ Z) (1 % 3)) [0,1], Gate (R (Z ⊗ X) (1 % 3)) [1,0]]
         @?= [Gate (R (X ⊗ Z) (2 % 3)) [0,1]]
+  , testCase "a tree of phases is re-expressed on ascending wires" $
+      QC.orderWires (Gate (DirectSum (C (Phase (1 % 3))) (C (Phase (1 % 2)))) [1,0])
+        @?= Gate (C (DirectSum (Phase (1 % 3)) (Phase (1 % 2)))) [0,1]
   , testCase "phase gates on the same wire add structurally" $
       fu 1 [Gate (C (Phase (1 % 4))) [0], Gate (C (Phase (1 % 4))) [0]]
         @?= [Gate (C (Phase (1 % 2))) [0]]
@@ -550,6 +553,13 @@ simplifyCases =
       map QC.gateWires gs @?= [[0], [0,1], [0,2], [0,3], [1], [1,2], [1,3], [2], [2,3], [3], [0,1,2,3]]
       assertBool "elementary" (all QC.elementary gs)
       last gs @?= Gate (Permute [3,2,1,0]) [0,1,2,3]
+  , testCase "a diagonal gate after a permutation ends on ascending wires" $ do
+      let swapped  = QCirc 2 [Gate (Permute [1,0]) [1,0], Gate (I ⊕ R Z 1) [1,0]]
+          extracted = QC.fromQOp (C (Id 2 ⊕ R (Z ⊗ Z) 1) ∘ Permute [1,0,3,2])
+          ascending c = all (\ws -> ws == sort ws) (map QC.gateWires (circ_gates c))
+      assertBool "two wires"  (ascending (QC.simplify swapped))
+      assertBool "four wires" (ascending (QC.simplify extracted))
+      QC.simplify (QC.simplify extracted) @?= QC.simplify extracted
   , testProperty "idempotent on extracted circuits" $
       \(RandomQOp _ op) -> let c = QC.simplify (QC.fromQOp op) in QC.simplify c === c
   , testCase "an adjoint square root of X fuses with its inverse pair" $

@@ -183,14 +183,20 @@ canonicalDiagonal ws ps =
       []      -> 0
     global = reduceAngle 2 base
     (kept, relative) = dropIdleWires sorted (map (\p -> reduceAngle 2 (p - base)) reordered)
-    tree = build relative
-    build [p] = if p == 0 then Id 0 else Phase p
-    build qs  = let (l, r) = splitAt (length qs `div` 2) qs in node (build l) (build r)
-    node (Id m) (Id k) | m == k = Id (m + 1)
-    node (Id _) t = C t
-    node l r      = DirectSum l r
+    tree = treeOfPhases relative
     isId (Id _) = True
     isId _      = False
+
+-- | The balanced direct-sum tree with these exponents, in which identity
+--   subtrees collapse to 'Id' and 'C'.
+treeOfPhases :: [Rational] -> QOp
+treeOfPhases [p] = if p == 0 then Id 0 else Phase p
+treeOfPhases ps  = node (treeOfPhases l) (treeOfPhases r)
+  where
+    (l, r) = splitAt (length ps `div` 2) ps
+    node (Id m) (Id k) | m == k = Id (m + 1)
+    node (Id _) t = C t
+    node s t      = DirectSum s t
 
 -- | Re-index a phase list from wire order @from@ to wire order @to@, the same
 --   set of wires. The first wire is the most significant index bit.
@@ -323,10 +329,14 @@ fuse (QCirc n gs) = QCirc n (converge (map orderWires gs))
 -- | Order the wires of a gate where its operator allows it for free, so that
 --   equal gates listed differently become equal terms: controls ascend, since
 --   controls commute; the factors of a tensor product, or of a rotation about
---   a tensor product of one-qubit axes, follow their wires; a permutation is
---   re-expressed on its ascending wires. Any other operator keeps its order.
+--   a tensor product of one-qubit axes, follow their wires; a permutation and
+--   a tree of phases are re-expressed on their ascending wires. Any other
+--   operator keeps its order.
 orderWires :: Gate -> Gate
-orderWires (Gate g ws) = Gate (iterate C core' !! k) (sort cs ++ ts')
+orderWires (Gate g ws)
+  | phaseTree g, ws /= sort ws, length ws <= maxDiagonalWires, Just ps <- diagonalPhases g =
+      Gate (treeOfPhases (reorderPhases ws (sort ws) ps)) (sort ws)
+  | otherwise = Gate (iterate C core' !! k) (sort cs ++ ts')
   where
     (k, core) = peelControls g
     (cs, ts) = splitAt k ws

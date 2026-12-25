@@ -148,9 +148,9 @@ quantikz fragment of the circuit to `output/qft4/qcirc*`, as extracted and after
   (angles modulo four, a half turn becoming a phase), phases, permutations, and
   controls whose targets fuse. Wires are first put in a canonical order where the
   operator allows it (`QC.orderWires`): controls ascend, the factors of a tensor
-  product or of a rotation axis follow their wires, and a permutation is
-  re-expressed on ascending wires, so a Toffoli with its controls listed either
-  way round cancels against the other. Two diagonal gates on the same set of
+  product or of a rotation axis follow their wires, and a permutation or a tree of
+  phases is re-expressed on ascending wires, so a Toffoli with its controls listed
+  either way round cancels against the other. Two diagonal gates on the same set of
   wires fuse in any wire order by adding their phases, whatever their spelling,
   so `Z` cancels against `C (Phase 1)`, and a diagonal gate passes earlier
   diagonal gates to find its partner.
