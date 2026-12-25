@@ -116,7 +116,7 @@ qftColumn n x =
 -- | Largest deviation between a circuit and the closed-form QFT, over all
 --   2^n computational basis inputs. This is the honest test: agreeing on a
 --   few basis states is not the same as being the same operator.
-maxDeviation :: Int -> QOp -> Double
+maxDeviation :: Int -> QOp -> RealT
 maxDeviation n op = maximum
     [ magnitude d
     | x <- [0 .. 2 ^ n - 1]
@@ -128,7 +128,7 @@ showColumn = unwords . map (\z -> pad (showRounded z))
   where
     pad s               = s ++ replicate (20 - length s) ' '
     showRounded (a :+ b) = show (r a) ++ (if r b < 0 then "-" else "+") ++ show (abs (r b)) ++ "i"
-    r x                 = fromIntegral (round (x * 1000) :: Int) / 1000 :: Double
+    r x                 = fromIntegral (round (toDouble x * 1000) :: Int) / 1000 :: Double
 
 main :: IO ()
 main = do

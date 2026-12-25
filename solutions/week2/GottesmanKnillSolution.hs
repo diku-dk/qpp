@@ -17,7 +17,7 @@ are `Rational` in units of pi, so S = R Z (1/2) and T = R Z (1/4).
 --   looser one here because these are accumulated floating-point results,
 --   and because `QPP.Semantics.MPS` exports an `EvalCfg` field also called
 --   `tol`, which would make the name ambiguous.
-eps :: Double
+eps :: RealT
 eps = 1e-9
 
 -- | Equal up to an overall (unobservable) phase: |<phi|psi>| = 1.

@@ -1,26 +1,26 @@
 -- | The exact semantics: the state-vector semantics without rounding.
 --
---   The amplitudes are the exact numbers of "QPP.Cyclo", and the rules are
---   those of "QPP.Semantics.Statevector". States can be compared with `==`,
---   and so can operators: @evalOp a == evalOp b@ decides whether two circuits
---   are the same.
+--   The amplitudes are the exact numbers of "QPP.Complex.Exact", and the rules
+--   are those of "QPP.Semantics.Statevector". States can be compared with
+--   `==`, and so can operators: @evalOp a == evalOp b@ decides whether two
+--   circuits are the same.
 --
 --   One thing is new. To normalize a state is to divide it by a square root,
---   and that root need not be an exact number. Apply (I ⊗ H) ∘ C T ∘ (H ⊗ H)
---   to |00⟩, where T = C (Phase (1/4)), and measure the second qubit: if it
---   reads 0, the length of the projected state is √((6+√2)/8), which is not a
---   sum of phases. A state is therefore a vector v together with a number s,
---   and stands for v/√s. An inner product of a state with itself, or with a
---   projection of itself, has two factors 1/√s. So probabilities need s, but
---   never its root.
+--   and arithmetic with roots is slow. Apply (I ⊗ H) ∘ C T ∘ (H ⊗ H) to |00⟩,
+--   where T = C (Phase (1/4)), and measure the second qubit: if it reads 0,
+--   the length of the projected state is √((6+√2)/8). We leave that division
+--   undone. A state is a vector v together with a number s, and stands for
+--   v/√s. Gates act on v alone. An inner product of a state with itself, or
+--   with a projection of itself, has two factors 1/√s, so probabilities need s
+--   but never its root.
 module QPP.Semantics.Exact
   ( StateT(..), OpT(..), ket, evalOp, apply, applyOp
   , measureProjection, measure1, evalStep, evalProg
-  , module QPP.Cyclo
+  , module QPP.Complex.Exact
   ) where
 
 import QPP.Syntax
-import QPP.Cyclo
+import QPP.Complex.Exact
 import QPP.Semantics
 import QPP.Semantics.Matrix (CMat)
 import QPP.Semantics.Statevector (sourceRow)
@@ -31,12 +31,12 @@ import Data.Vector (Vector, (!))
 import qualified Data.Vector as V
 import qualified Numeric.LinearAlgebra as H
 
--- | @StateT s v@ is the state v/√s on n qubits: v has 2^n entries, and s is a
---   positive number.
-data StateT = StateT Cyclo (Vector Cyclo) deriving Show
+-- | @StateT s v@ is the state v/√s on n qubits: v has 2^n entries, and s is
+--   positive.
+data StateT = StateT RealT (Vector ComplexT) deriving Show
 
 -- | An operator is the function that applies it, together with its arity n.
-data OpT = OpT { opQubits :: Int, runOp :: Vector Cyclo -> Vector Cyclo }
+data OpT = OpT { opQubits :: Int, runOp :: Vector ComplexT -> Vector ComplexT }
 
 instance HasQubits StateT where n_qubits (StateT _ v) = ilog2 (V.length v)
 instance HasQubits OpT    where n_qubits = opQubits
@@ -65,12 +65,12 @@ applyOp e = apply (evalOp e)
 --   and multiplied by numbers. They are numbers, or vectors themselves.
 class Linear a where
   plus  :: a -> a -> a
-  times :: Cyclo -> a -> a
+  times :: ComplexT -> a -> a
 
 infixl 6 `plus`
 infixr 7 `times`
 
-instance Linear Cyclo where
+instance Linear ComplexT where
   plus  = (+)
   times = (*)
 
@@ -107,7 +107,7 @@ applyTo e ψ = case e of
     rows d   = V.generate (V.length ψ `div` d) (\r -> V.slice (r*d) d ψ)
 
 -- | The numbers in the matrices of Y and H.
-i, h :: Cyclo
+i, h :: ComplexT
 i = cisPi (1/2)
 h = sqrt (1/2)
 
@@ -119,42 +119,39 @@ h = sqrt (1/2)
 instance HasTensorProduct StateT where
   StateT s u ⊗ StateT t v = StateT (s * t) (V.concatMap (`times` v) u)
 
--- | Only `.+` and `inner` of two states with different s and t take a root.
---   It is an error if that root is not one of a rational number.
 instance HilbertSpace StateT where
-  type Scalar StateT = Cyclo
+  type Scalar  StateT = ComplexT
+  type Realnum StateT = RealT
   c .* StateT s v = StateT s (c `times` v)
-  StateT s u .+ StateT t v
-    | s == t      = StateT s (u `plus` v)
-    | otherwise   = StateT 1 ((1 / sqrt s) `times` u `plus` (1 / sqrt t) `times` v)
+  ψ .+ φ          = StateT s (u `plus` v) where (s, u, v) = common ψ φ
   ψ .- φ          = ψ .+ (-1) .* φ
-  inner (StateT s u) (StateT t v) = dot u v / (if s == t then s else sqrt (s * t))
-  norm ψ          = sqrt (fromRational (weight ψ))
+  inner ψ φ       = dot u v / (s :+ 0)    where (s, u, v) = common ψ φ
+  norm ψ          = sqrt (realPart (inner ψ ψ))
   normalize ψ@(StateT _ v)
     | s == 0      = ψ
     | otherwise   = StateT s v
-    where s = dot v v
+    where s = weight ψ
+
+instance Eq StateT where
+  ψ == φ = u == v where (_, u, v) = common ψ φ
+
+-- | Two states with the same s. If they have different ones, s and t, we use
+--   that u/√s = √t·u/√(st) and v/√t = √s·v/√(st). This takes two roots.
+common :: StateT -> StateT -> (RealT, Vector ComplexT, Vector ComplexT)
+common (StateT s u) (StateT t v)
+  | s == t    = (s, u, v)
+  | otherwise = (s * t, (sqrt t :+ 0) `times` u, (sqrt s :+ 0) `times` v)
 
 -- | The inner product of two vectors.
-dot :: Vector Cyclo -> Vector Cyclo -> Cyclo
+dot :: Vector ComplexT -> Vector ComplexT -> ComplexT
 dot u v = V.sum (V.zipWith (\a b -> adj a * b) u v)
 
--- | ⟨ψ|ψ⟩, rounded. It can be too small for a `RealT`.
-weight :: StateT -> Rational
-weight (StateT s v) = realValue (dot v v) / realValue s
-
--- | Two states are equal when ⟨ψ|ψ⟩ = ⟨φ|φ⟩ = ⟨ψ|φ⟩, since |ψ − φ|² is then 0.
---   The last of the three has the factor 1/√(st), so it is compared by its
---   square and its sign.
-instance Eq StateT where
-  StateT s u == StateT t v =
-       V.length u == V.length v
-    && dot u u * t == dot v v * s
-    && dot u v * dot u v == dot u u * dot v v
-    && realValue (dot u v) >= 0
+-- | ⟨v|v⟩ of the state v/√s.
+weight :: StateT -> RealT
+weight (StateT _ v) = realPart (dot v v)
 
 -- | The columns of an operator's matrix.
-columns :: OpT -> [Vector Cyclo]
+columns :: OpT -> [Vector ComplexT]
 columns (OpT n f) = [ f v | x <- [0 .. 2^n - 1 :: Int], let StateT _ v = ket (toBits' n x) ]
 
 instance Eq OpT where
@@ -169,14 +166,17 @@ instance Eq OpT where
 measureProjection :: Int -> Int -> Bit -> OpT
 measureProjection n k c = OpT n (V.imap (\x a -> if Bit (testBit x (n-1-k)) == c then a else 0))
 
+-- | The outcome is 0 if r is below the probability of 0, which is the quotient
+--   of the weights of ψ0 and ψ. We compare r with it without dividing.
 measure1 :: (StateT, Outcomes, RNG) -> Nat -> (StateT, Outcomes, RNG)
 measure1 (_, _, []) _ = error "Random numbers exhausted."
-measure1 (ψ, outcomes, r:rng) k = (normalize (if outcome == 0 then ψ0 else ψ1), outcome : outcomes, rng)
+measure1 (ψ, outcomes, r:rng) k
+  | weight ψ == 0 = error "The zero vector cannot be measured."
+  | otherwise     = (normalize (if outcome == 0 then ψ0 else ψ1), outcome : outcomes, rng)
   where
     ψ0      = apply (measureProjection (n_qubits ψ) k 0) ψ
     ψ1      = apply (measureProjection (n_qubits ψ) k 1) ψ
-    prob0   = fromRational (weight ψ0 / weight ψ)
-    outcome = Bit (r >= prob0)
+    outcome = Bit (realToFrac r * weight ψ >= weight ψ0)
 
 evalStep :: (StateT, Outcomes, RNG) -> Step -> (StateT, Outcomes, RNG)
 evalStep = evalStepWith applyOp measure1
@@ -189,10 +189,10 @@ evalProg = evalProgWith applyOp measure1
 -- Conversions
 --------------------------------------------------------------------------------
 
--- | Rounded amplitudes one way, and the exact values of the `RealT`s the other.
+-- | Rounded amplitudes one way, and the exact values of the `Double`s the other.
 instance Convertible StateT CMat where
   to (StateT s v) = H.asColumn (rounded s v)
-  from m          = StateT 1 (V.fromList [ a :+ b | a Double.:+ b <- H.toList (H.flatten m) ])
+  from m          = StateT 1 (V.fromList [ realToFrac a :+ realToFrac b | a Double.:+ b <- H.toList (H.flatten m) ])
 
 instance Convertible StateT SparseMat where
   to ψ   = to (to ψ :: CMat)
@@ -202,10 +202,10 @@ instance Convertible OpT CMat where
   to u   = H.fromColumns (map (rounded 1) (columns u))
   from _ = error "Convertible OpT CMat: from is not implemented; build OpT via evalOp"
 
--- | The entries of v/√s. An entry x/√s is computed as ±√(x²/s), because x and s
---   can be too small for a `RealT` when their quotient is not.
-rounded :: Cyclo -> Vector Cyclo -> H.Vector (Double.Complex RealT)
-rounded s v = H.fromList [ part a Double.:+ part (-i * a) | a <- V.toList v ]
+-- | The entries of v/√s. Only their quotient is rounded to a `Double`, because
+--   an entry and √s can both be too small for one.
+rounded :: RealT -> Vector ComplexT -> H.Vector (Double.Complex Double)
+rounded s v = H.fromList [ quotient a Double.:+ quotient b | a :+ b <- V.toList v ]
   where
-    part a = fromRational (signum x) * sqrt (fromRational (x * x / realValue s))
-      where x = realValue a
+    quotient x = fromRational (realValue x / scale)
+    scale      = realValue (sqrt s)

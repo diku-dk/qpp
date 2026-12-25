@@ -148,7 +148,8 @@ instance Operator OpT
 -- | Operators also form a vector space. The inner product and the norm are
 --   those of the operators' matrices, which are formed for the purpose.
 instance HilbertSpace OpT where
-  type Scalar OpT = ComplexT
+  type Scalar  OpT = ComplexT
+  type Realnum OpT = RealT
   c .* OpT n f       = OpT n (scale c . f)
   OpT n f .+ OpT m g = OpT (sameQubits n m) (\ψ -> f ψ + g ψ)
   OpT n f .- OpT m g = OpT (sameQubits n m) (\ψ -> f ψ - g ψ)

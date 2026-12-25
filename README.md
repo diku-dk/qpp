@@ -480,7 +480,7 @@ data Step
 
 type Program  = [Step]
 type Outcomes = [Bit]         -- most recent first
-type RNG      = [RealT]       -- an infinite stream in [0,1); RealT = Double
+type RNG      = [Double]      -- an infinite stream in [0,1)
 ```
 
 `Bit` is the type of a classical bit: the literals `0` and `1`, with `+` and
@@ -576,20 +576,27 @@ and a program that uses them changes its numbers with its backend:
 
 ```haskell
 ComplexT                       -- an amplitude: + - * /, literals, sqrt, and adj for the conjugate
+RealT                          -- a length or a probability: + - * /, literals, sqrt and <
 cisPi     :: Rational -> ComplexT                    -- the phase e^{iπq}
+cosPi     :: Rational -> RealT                       -- its real part, cos(πq)
 (:+)      :: RealT -> RealT -> ComplexT              -- real and imaginary part; also a pattern
-realPart, imagPart, magnitude :: ComplexT -> RealT   -- RealT is Double
+realPart, imagPart, magnitude :: ComplexT -> RealT
+toDouble  :: RealT -> Double                         -- for printing, and for functions such as acos
 ```
 
-The first three backends take them from `QPP.Complex`, where `ComplexT` is
-`Complex Double`. The exact backend takes them from `QPP.Cyclo`. Do not import
-`Data.Complex` beside a backend: its names would clash with the exact ones.
+The first three backends take them from `QPP.Complex`, where `RealT` is
+`Double` and `ComplexT` is `Complex Double`. The exact backend takes them from
+`QPP.Complex.Exact`. A program that is to run on all four writes `RealT`, not
+`Double`, for its lengths and probabilities. Do not import `Data.Complex`
+beside a backend: its names would clash with the exact ones.
 
 ### Exact amplitudes
 
 The angles of `R` and `Phase` are rational multiples of π, so every amplitude
 of a circuit is a finite sum of phases with rational coefficients,
-Σ c·e^{iπq}. `QPP.Semantics.Exact` computes with these sums and never rounds.
+Σ c·e^{iπq}. The length of a state is the square root of such a sum.
+`QPP.Semantics.Exact` computes with these sums and with square roots, and never
+rounds.
 
 ```haskell
 import QPP
@@ -598,34 +605,36 @@ import QPP.Semantics.Exact        -- the only line that differs
 main :: IO ()
 main = do
   let ψ = sqrt (1/5) .* ket [0] .+ sqrt (4/5) .* ket [1]
+      φ = ket [0] .+ applyOp H (ket [0])
   print (inner ψ (apply (measureProjection 1 0 1) ψ))     -- 4/5
   print (evalOp (H ∘ X ∘ H) == evalOp Z)                  -- True
-  print (sqrt (1/2) :: ComplexT)                          -- 1/2*cisPi(1/4) - 1/2*cisPi(3/4)
+  print (norm φ)                                          -- sqrt(2 + sqrt(2))
+  print (norm φ == 2 * cosPi (1/8), toDouble (norm φ))    -- (True,1.8477590650225735)
 ```
 
-Amplitudes are exact, and what is observed of them is a `Double`: `inner ψ ψ`
-is a `ComplexT`, and `realPart`, `magnitude` and `norm` are rounded, but only
-as the last step.
+A real number is a sum of phases that equals its conjugate, or a + b√d with
+such numbers a, b and d. So `sqrt` is exact for every number, and `norm`,
+`magnitude` and `realPart` are too. Numbers are compared by their values, with
+`==` and `<`, however they are written. Only `toDouble` rounds.
 
-The length of a state is a square root, and it need not be a sum of phases. A
-state `StateT s v` therefore stands for v/√s. `normalize` sets s to ⟨v|v⟩ and
-takes no root, so it is exact for every state, and so is every probability
-after a measurement.
+Arithmetic with roots is slow, and a state is normalized after every
+measurement. A state `StateT s v` therefore stands for v/√s. `normalize` sets s
+to ⟨v|v⟩ and takes no root, gates act on v alone, and a probability needs s but
+not its root. A root is taken when a program asks for a length, or combines two
+states with different s.
 
-Three things differ from the other backends:
+Two things differ from the other backends:
 
-- **`sqrt` takes rational numbers only**, and any other number is an error,
-  also one such as 2 + √2 whose root is a sum of phases. The sum or the inner
-  product of two states with different s needs such a root. States of one run
-  have the same s until the next measurement.
-- **`exp`, `sin`, `log` and `pi` are errors**, because their values are in
-  general not sums of phases. Write the phase e^{iπq} as `cisPi q`.
+- **`exp`, `sin`, `log`, `**` and `pi` are errors**, because their values are
+  in general not such numbers. Write e^{iπq} as `cisPi q`, cos(πq) as
+  `cosPi q`, and powers with `^`.
 - **A number has at most 4096 phases.** A larger one is an error. The number
-  of phases grows with the denominators of the angles: the angles 1/4 and 1/8
-  are cheap, and 1/1009 is not. An angle that was converted from a `Double`
-  has a very large denominator. Programs with such angles run, but dividing by
-  their amplitudes is an error, and so is `inner ψ ψ` after a measurement,
-  which divides by s. `norm ψ` is not.
+  of phases grows with the denominators of the angles, and can double with
+  every new square root. The angles 1/4 and 1/8 are cheap, and 1/1009 is not.
+  An angle that was converted from a `Double` has a very large denominator.
+  Programs with such angles run, but dividing by their amplitudes is an error,
+  and so is `inner ψ (apply p ψ)` for a projection p after a measurement, which
+  divides by s. `norm ψ` is not.
 
 ### Quantinuum's machines and simulators
 

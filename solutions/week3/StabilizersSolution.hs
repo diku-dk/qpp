@@ -20,7 +20,7 @@ not taken on faith.
 -}
 
 -- | Comparison threshold for the numerical checks.
-eps :: Double
+eps :: RealT
 eps = 1e-9
 
 --------------------------------------------------------------------------

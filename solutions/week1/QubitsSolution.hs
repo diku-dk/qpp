@@ -93,10 +93,10 @@ main = do
     putStrLn "\n-- Stretch: the same check in the {|+>,|->} basis --"
     let (c0,  c1)  = basisChange psiB
         (c0', c1') = basisChange psiB'
-    putStrLn $ "psiB  : |b0|^2 = " ++ show (magnitude c0  ** 2)
-                ++ ", |b1|^2 = " ++ show (magnitude c1  ** 2)
-    putStrLn $ "psiB' : |b0|^2 = " ++ show (magnitude c0' ** 2)
-                ++ ", |b1|^2 = " ++ show (magnitude c1' ** 2)
+    putStrLn $ "psiB  : |b0|^2 = " ++ show (magnitude c0  ^ 2)
+                ++ ", |b1|^2 = " ++ show (magnitude c1  ^ 2)
+    putStrLn $ "psiB' : |b0|^2 = " ++ show (magnitude c0' ^ 2)
+                ++ ", |b1|^2 = " ++ show (magnitude c1' ^ 2)
     putStrLn "Identical again. A global phase is invisible in EVERY basis, not just"
     putStrLn "the computational one: it factors out of <b|psi> as a scalar, and the"
     putStrLn "modulus throws it away. Only *relative* phases between branches survive."

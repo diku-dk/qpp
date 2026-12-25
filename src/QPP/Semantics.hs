@@ -30,15 +30,20 @@
 --
 --   [@ComplexT@]  the amplitudes, with @+ - * /@, literals, @sqrt@ and the
 --                 complex conjugate @adj@. It is the `Scalar` of @StateT@.
+--   [@RealT@]     lengths and probabilities, with @+ - * /@, literals, @sqrt@
+--                 and @<@. It is the `Realnum` of @StateT@.
 --   [@cisPi@]     @:: Rational -> ComplexT@ — the phase e^{iπq}.
+--   [@cosPi@]     @:: Rational -> RealT@ — its real part, cos(πq).
 --   [@:+@]        @:: RealT -> RealT -> ComplexT@ — a number by its real and
 --                 imaginary part, as an expression or as a pattern.
 --   [@realPart@, @imagPart@, @magnitude@] @:: ComplexT -> RealT@.
+--   [@toDouble@]  @:: RealT -> Double@ — for printing, and for functions such
+--                 as @acos@ that not every backend has.
 --
 --   The numbers of @.Matrix@, @.Statevector@ and @.MPS@ are the rounded ones of
---   "QPP.Complex". Those of @.Exact@ are the exact ones of "QPP.Cyclo".
---   Amplitudes are then exact, and what is observed of them is a `RealT` in
---   every backend. The parts that the pattern @a :+ b@ gives are rounded too.
+--   "QPP.Complex", where `RealT` is `Double`. Those of @.Exact@ are the exact
+--   ones of "QPP.Complex.Exact", where only @toDouble@ rounds. A program that
+--   writes `RealT` for its lengths and probabilities runs on every backend.
 --
 --   `evalStep` and `evalProg` are the same fold over `Step`s for every
 --   backend, so they are defined once here as `evalStepWith`/`evalProgWith`
@@ -52,7 +57,7 @@
 module QPP.Semantics where
 
 import QPP.Syntax
-import QPP.Complex (ComplexT)
+import QPP.Complex (ComplexT, RealT)
 import Data.Array(accumArray,elems)
 import Data.List (foldl')
 

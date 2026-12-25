@@ -118,18 +118,18 @@ angles a general target needs are irrational, so `approxRational` is doing
 real work here. Exact state preparation of an arbitrary vector is not
 available at any finite gate count -- you always approximate.
 -}
-prepAngles :: [Double] -> (Rational, Rational, Rational)
+prepAngles :: [RealT] -> (Rational, Rational, Rational)
 prepAngles [a00, a01, a10, a11] =
     ( angle (sqrt (a10*a10 + a11*a11)) (sqrt (a00*a00 + a01*a01))
     , angle a01 a00
     , angle a11 a10 )
   where
     -- theta with (cos(pi theta/2), sin(pi theta/2)) parallel to (c, s)
-    angle s c = approxRational (2 / pi * atan2 s c) 1e-15
+    angle s c = approxRational (2 / pi * atan2 (toDouble s) (toDouble c)) 1e-15
 prepAngles _ = error "prepAngles: expected exactly four amplitudes"
 
 -- | The 2-qubit state with the given real amplitudes.
-realState :: [Double] -> StateT
+realState :: [RealT] -> StateT
 realState as = foldr1 (.+)
     [ (a :+ 0) .* ket b | (a, b) <- zip as [[0,0],[0,1],[1,0],[1,1]] ]
 
@@ -149,7 +149,7 @@ main = do
 
     putStrLn "\n-- Exercise 2: a hand-built 2-qubit state-prep circuit --"
     -- Target: amplitudes proportional to (1,2,3,4), normalized.
-    let want            = map (/ sqrt 30) [1, 2, 3, 4]
+    let want            = map (/ sqrt 30) [1, 2, 3, 4] :: [RealT]
         (a0, b0, b1)    = prepAngles want
         prep2           = controlledRotationPrep2 a0 b0 b1
         got             = apply (evalOp prep2) (ket [0,0])
@@ -159,7 +159,7 @@ main = do
                                         ++ ", " ++ show (fromRational b1 :: Double)
     putStrLn $ "Prepared state:     " ++ showState got
     putStrLn $ "Fidelity |<target|prepared>| = "
-                ++ show (magnitude (inner (realState want) got))
+                ++ show (toDouble (magnitude (inner (realState want) got)))
 
     putStrLn "\n-- Exercise 3: counting gates as n grows --"
     -- n = 1 is a bare rotation; n = 2 adds one uniformly controlled rotation.

@@ -1,15 +1,17 @@
--- | The complex numbers of the floating-point backends.
+-- | The numbers of the floating-point backends.
 --
 --   A backend brings its own numbers. The matrix, state-vector and MPS
 --   semantics re-export this module, and the exact semantics re-exports
---   "QPP.Cyclo", which defines the same names for exact numbers.
+--   "QPP.Complex.Exact", which defines the same names for exact numbers.
 module QPP.Complex
-  ( ComplexT, Complex((:+)), realPart, imagPart, magnitude, cisPi
+  ( ComplexT, RealT, Complex((:+)), realPart, imagPart, magnitude
+  , cisPi, cosPi, toDouble
   ) where
 
 import Data.Complex (Complex(..), realPart, imagPart, magnitude, conjugate, cis)
-import QPP.Syntax (RealT, HasAdjoint(..))
+import QPP.Syntax (HasAdjoint(..))
 
+type RealT    = Double
 type ComplexT = Complex RealT
 
 -- | The adjoint of a number is its complex conjugate.
@@ -20,6 +22,14 @@ instance HasAdjoint ComplexT where adj = conjugate
 --   the cosine and the sine of @cisPi (q/2)@.
 cisPi :: Rational -> ComplexT
 cisPi q = cis (piRadians q)
+
+-- | The real part of `cisPi`, cos(πq).
+cosPi :: Rational -> RealT
+cosPi = realPart . cisPi
+
+-- | The number as a `Double`. The exact numbers are rounded here.
+toDouble :: RealT -> Double
+toDouble = id
 
 -- | The angle πq in radians.
 --

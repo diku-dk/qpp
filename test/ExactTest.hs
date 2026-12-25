@@ -1,5 +1,5 @@
--- | The exact numbers ("QPP.Cyclo") and the exact semantics
---   ("QPP.Semantics.Exact").
+-- | The exact numbers ("QPP.Cyclo" and "QPP.Complex.Exact") and the exact
+--   semantics ("QPP.Semantics.Exact").
 --
 --   The laws of arithmetic and the identities between circuits are checked
 --   with `==`, without a tolerance. That the values are the right ones is
@@ -34,7 +34,8 @@ main = defaultMain $ testGroup "ExactTest"
 -- Numbers
 --------------------------------------------------------------------------------
 
--- | A random sum Σ c·e^{iπq}, as its pairs (q, c). Every exact number is one.
+-- | A random sum Σ c·e^{iπq}, as its pairs (q, c). The amplitudes of circuits
+--   are such sums.
 newtype Sum = Sum [(Rational, Rational)] deriving Show
 
 instance Arbitrary Sum where
@@ -49,16 +50,17 @@ genAngle = do
   n <- choose (-2*d, 2*d)
   return (n % d)
 
-exact :: Sum -> Cyclo
+exact :: Sum -> ComplexT
 exact (Sum terms) = sum [ fromRational c * cisPi q | (q, c) <- terms ]
 
 rounded :: Sum -> Rounded.ComplexT
 rounded (Sum terms) = sum [ fromRational c * Rounded.cisPi q | (q, c) <- terms ]
 
 -- | An exact number has this value, up to rounding.
-(≈) :: Cyclo -> Rounded.ComplexT -> Property
-(a :+ b) ≈ z = counterexample (show (a Rounded.:+ b) ++ " is not " ++ show z) $
-  Rounded.magnitude ((a Rounded.:+ b) - z) < 1e-9 * (1 + Rounded.magnitude z)
+(≈) :: ComplexT -> Rounded.ComplexT -> Property
+(a :+ b) ≈ z = counterexample (show w ++ " is not " ++ show z) $
+    Rounded.magnitude (w - z) < 1e-9 * (1 + Rounded.magnitude z)
+  where w = toDouble a Rounded.:+ toDouble b
 
 infix 4 ≈
 
@@ -84,71 +86,116 @@ numberTests = testGroup "Numbers"
         sum [ cisPi (q + 2 * d % n) | d <- [0 .. n-1] ] === 0
   , testProperty "numbers with different values are different" $ \s t ->
       Rounded.magnitude (rounded s - rounded t) > 1e-6 ==> exact s =/= exact t
-  , testCase "a number that is rational is recognized" $
-      asRational (cisPi (1/3) + cisPi (-1/3)) @?= Just 1
-  , testCase "an irrational number is not" $ asRational (sqrt 2) @?= Nothing
-  , testCase "show gives an expression" $
-      show [ sqrt (1/2), -1/2, 0, cisPi (1/2) ] @?=
-        "[1/2*cisPi(1/4) - 1/2*cisPi(3/4),-1/2,0,cisPi(1/2)]"
-  , fails "1/0" "division by zero" (recip 0)
+  , testCase "real numbers are shown as expressions" $
+      show [ sqrt 2, sqrt (1/12), -1/2, 0, cosPi (1/8) - 1, sqrt (2 - sqrt 2) / 3 :: RealT ] @?=
+        "[sqrt(2),1/6*sqrt(3),-1/2,0,-1 + cosPi(1/8),1/3*sqrt(2 - sqrt(2))]"
+  , testCase "complex numbers are shown by their parts" $
+      show [ sqrt (1/2), cisPi (1/2), cisPi (-1/4) :: ComplexT ] @?=
+        "[1/2*sqrt(2),0 :+ 1,1/2*sqrt(2) :+ (-1/2*sqrt(2))]"
+  , fails "1/0" "Division by zero" (1 / 0 :: ComplexT)
   ]
 
+-- | A positive number built with +, *, / and sqrt, and its rounded value. No
+--   step cancels digits, so the rounded value is accurate.
+newtype Root = Root (RealT, Double) deriving Show
+
+instance Arbitrary Root where
+  arbitrary = Root <$> (choose (0, 4) >>= gen)
+    where
+      gen :: Int -> Gen (RealT, Double)
+      gen 0 = oneof
+        [ do r <- (%) <$> choose (1, 12) <*> choose (1, 12)
+             return (fromRational r, fromRational r)
+        , do q <- elements [1/3, 1/4, 1/5, 1/8, 3/8]
+             return (cosPi q, Rounded.cosPi q) ]
+      gen n = oneof
+        [ do { (x, a) <- gen (n-1); return (sqrt x, sqrt a) }
+        , do { k <- choose (0, n-1); (x, a) <- gen k; (y, b) <- gen (n-1-k)
+             ; elements [ (x + y, a + b), (x * y, a * b), (x / y, a / b) ] } ]
+
 rootTests :: TestTree
-rootTests = testGroup "Square roots"
-  [ testProperty "sqrt r has the square r and the value of the rounded root" $
-      forAll (choose (-20, 20)) $ \a -> forAll (choose (1, 20)) $ \b ->
-        let r = a % b
-        in sqrt (fromRational r) ^ (2 :: Int) === (fromRational r :: Cyclo)
-           .&&. sqrt (fromRational r) ≈ sqrt (fromRational r Rounded.:+ 0)
-  , testProperty "sqrt p has the value of the rounded root, for primes up to the limit" $
-      forAll (elements [2, 3, 5, 7, 11, 13, 101, 103, 1009, 1019, 4001, 4003, 4093]) $ \p ->
-        sqrt (fromInteger p) ≈ sqrt (fromInteger p Rounded.:+ 0)
-  , testCase "abs and signum, when |x|² is rational" $ do
-      abs (1 + cisPi (1/2)) @?= (sqrt 2 :: Cyclo)
-      map signum [-2, 0, 3 * cisPi (1/5)] @?= [-1, 0, cisPi (1/5) :: Cyclo]
-  , fails "sqrt (1 + sqrt 2)" "rational numbers only" (sqrt (1 + sqrt 2))
-  , fails "exp 1"             "cisPi"             (exp 1)
-  , fails "pi"                "cisPi"             pi
+rootTests = localOption (QuickCheckTests 60) $ testGroup "Square roots"
+  [ testProperty "numbers with roots have the value of the rounded ones" $ \(Root (x, a)) ->
+      counterexample (show (toDouble x)) $ abs (toDouble x - a) <= 1e-12 * a
+  , testProperty "sqrt x ^ 2 == x and sqrt (x ^ 2) == x" $ \(Root (x, _)) ->
+      sqrt x ^ (2::Int) === x .&&. sqrt (x ^ (2::Int)) === x
+  , testProperty "sqrt x * sqrt y == sqrt (x * y)" $ \(Root (x, _)) (Root (y, _)) ->
+      sqrt x * sqrt y === sqrt (x * y)
+  , testProperty "(sqrt x - sqrt y) * (sqrt x + sqrt y) == x - y" $ \(Root (x, _)) (Root (y, _)) ->
+      (sqrt x - sqrt y) * (sqrt x + sqrt y) === x - y
+  , testProperty "x / (x - y) * (x - y) == x" $ \(Root (x, _)) (Root (y, _)) ->
+      x /= y ==> x / (x - y) * (x - y) === x
+  , testProperty "numbers are ordered as their rounded values" $ \(Root (x, a)) (Root (y, b)) ->
+      abs (a - b) > 1e-9 * (a + b) ==> compare x y === compare a b
+  , testCase "one number written in two ways" $ do
+      sqrt (3 + 2 * sqrt 2)       @?= (1 + sqrt 2 :: RealT)
+      sqrt (5 + 2 * sqrt 6)       @?= (sqrt 2 + sqrt 3 :: RealT)
+      sqrt (2 + sqrt 2) / 2       @?= cosPi (1/8)
+      1 / (1 + sqrt 6 - sqrt 2 * sqrt 3) @?= (1 :: RealT)      -- 1/(a + b√d) where a² = b²d
+  , testCase "sqrt 2 lies between two fractions that agree in 45 digits" $ do
+      let (a, b) = iterate (\(m, n) -> (m + 2*n, m + n)) (1, 1) !! 60 :: (Integer, Integer)
+      assertBool "" (fromRational (a % b) < (sqrt 2 :: RealT) && sqrt 2 < (fromRational ((a + 2*b) % (a + b)) :: RealT))
+  , testCase "the root of a large prime" $ sqrt 1000003 ^ (2 :: Int) @?= (1000003 :: RealT)
+  , localOption (QuickCheckTests 25) $
+    testProperty "the root of a complex number has a real part >= 0 and the square z" $ \s ->
+      let w = sqrt (exact s) in w * w === exact s .&&. realPart w >= 0
+  , testCase "the roots of -4 and i" $ do
+      sqrt (-4)          @?= (0 :+ 2)
+      sqrt (cisPi (1/2)) @?= cisPi (1/4)
+  , testCase "abs and signum" $ do
+      abs (1 + cisPi (1/2)) @?= (sqrt 2 :: ComplexT)
+      map signum [-2, 0, 3 * cisPi (1/5)] @?= [-1, 0, cisPi (1/5) :: ComplexT]
+      map signum [1 - sqrt 2, 0, sqrt 3 - sqrt 2] @?= [-1, 0, 1 :: RealT]
+      abs (1 - sqrt 2) @?= (sqrt 2 - 1 :: RealT)
+  , fails "the real number sqrt (-1)" "no real square root" (sqrt (-1) :: RealT)
+  , fails "exp 1" "cisPi" (exp 1 :: ComplexT)
+  , fails "pi"    "cisPi" (pi :: RealT)
   ]
 
 partTests :: TestTree
-partTests = testGroup "Real and imaginary parts"
+partTests = testGroup "Real and imaginary parts, and rounding"
   [ testCase "terms that nearly cancel are rounded correctly" $ do
       -- (2 − √3)^8 = 18817 − 10864√3. The digits are those of Mathematica.
-      let x = (2 - sqrt 3) ^ (8 :: Int) :: Cyclo
-      realPart x       `isNear` 2.6571717083117823e-5
-      magnitude x      `isNear` 2.6571717083117823e-5
-      realPart (x * x) `isNear` 7.060561487452556e-10
+      let x = (2 - sqrt 3) ^ (8 :: Int)
+      toDouble x                     `isNear` 2.6571717083117823e-5
+      toDouble (magnitude (x :+ 0))  `isNear` 2.6571717083117823e-5
+      toDouble (x * x)               `isNear` 7.060561487452556e-10
   , testCase "a number that is not 0 has a value that is not 0" $ do
       let q = 1/2 - 1 / 2 ^ (100 :: Int)       -- 2·cos(πq) = 2·sin(π/2^100)
-      realPart (cisPi q + cisPi (-q)) `isNear` (2 * pi / 2 ^ (100 :: Int))
-  , testProperty "a :+ b has the parts a and b" $ \a b ->
-      let z = a :+ b in (realPart z, imagPart z) === (a, b)
-  , testProperty "adj x * x has imaginary part 0" $ \s ->
-      imagPart (adj (exact s) * exact s) === 0
-  , testProperty "magnitude has the rounded value" $ \s ->
-      abs (magnitude (exact s) - Rounded.magnitude (rounded s)) < 1e-7
+      toDouble (2 * cosPi q) `isNear` (2 * pi / 2 ^ (100 :: Int))
+  , testProperty "a :+ b has the parts a and b" $ \s t ->
+      let (a, b) = (realPart (exact s), imagPart (exact t))
+          z      = a :+ b
+      in (realPart z, imagPart z) === (a, b)
+  , testProperty "z == realPart z :+ imagPart z" $ \s ->
+      let z = exact s in realPart z :+ imagPart z === z
+  , testProperty "magnitude z ^ 2 == adj z * z" $ \s ->
+      let z = exact s in (magnitude z ^ (2 :: Int) :+ 0) === adj z * z
+  , testProperty "a Double keeps its value" $ \a -> toDouble (realToFrac a) === a
   ]
 
 -- | Equal up to a relative error of a few units in the last place.
-isNear :: RealT -> RealT -> Assertion
+isNear :: Double -> Double -> Assertion
 isNear a b = assertBool (show a ++ " is not " ++ show b) (abs (a - b) <= 1e-15 * abs b)
 
+-- | An error has to come soon, too: each case has five seconds.
 limitTests :: TestTree
-limitTests = testGroup "The limit of 4096 phases"
-  [ fails "1 / (1 + cisPi (1/8192))" "4096 phases" (recip (1 + cisPi (1/8192)))
-  , fails "1 / (3 + cisPi 0.1)"      "4096 phases" (recip (3 + cisPi (toRational (0.1 :: Double))))
-  , fails "sqrt 10007"               "4096 phases" (sqrt 10007)
+limitTests = localOption (mkTimeout 5000000) $ testGroup "The limit of 4096 phases"
+  [ fails "1 / (1 + cisPi (1/8192))" "4096 phases" (1 / (1 + cisPi (1/8192)))
+  , fails "1 / (3 + cisPi 0.1)"      "4096 phases" (1 / (3 + tenth))
   , fails "a phase with 5760 terms"  "4096 phases" (cisPi (-12673/15015))
-  , localOption (mkTimeout 5000000) $
-      let s = 1 + (cisPi (toRational (0.1 :: Double)) + cisPi (toRational (-0.1 :: Double))) / 2
-      in fails "s / s, for s = 1 + cos 0.1π," "4096 phases" (s / s)
-  , testCase "the denominator of an angle is not limited" $
-      let w = cisPi (toRational (0.1 :: Double)) in w * adj w @?= 1
+  , fails "the sum of the roots of 13 primes, to the power 13" "4096 phases" $
+      sum (map sqrt [3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43]) ^ (13 :: Int) / (1 :: RealT)
+  , testCase "the denominator of an angle is not limited" $ do
+      tenth * adj tenth @?= 1
+      let w = cisPi (1 - 1 / (2^(61 :: Int) - 1))         -- a prime denominator
+      w * adj w @?= 1
+  , testCase "s / s == 1 for every s" $ let s = 3 + tenth in s / s @?= 1
   ]
+  where tenth = cisPi (toRational (0.1 :: Double))
 
 -- | Evaluating the number is an error with this text in its message.
-fails :: String -> String -> Cyclo -> TestTree
+fails :: Show a => String -> String -> a -> TestTree
 fails name message x = testCase (name ++ " is an error") $ do
   result <- try (evaluate x)
   case result of
@@ -195,18 +242,22 @@ stateTests = small $ testGroup "States"
         let ψ = apply (measureProjection n k c) (applyOp u (ket bits))
             φ = normalize ψ
         in inner ψ ψ /= 0 ==> conjoin
-             [ inner φ φ === 1, normalize φ === φ, normalize (3 .* ψ) === φ, normalize ((-1) .* ψ) =/= φ ]
-  , testCase "a length that is not an exact number" $ do
+             [ inner φ φ === 1, norm φ === 1, normalize φ === φ, normalize (3 .* ψ) === φ
+             , normalize ((-1) .* ψ) =/= φ, (norm ψ :+ 0) .* φ === ψ, inner φ ψ === (norm ψ :+ 0) ]
+  , testCase "a length with a root in a root" $ do
       let ψ = apply (measureProjection 2 1 0) (applyOp ((I ⊗ H) ∘ C t ∘ (H ⊗ H)) (ket [0,0]))
           t = C (Phase (1/4))
           φ = normalize ψ
-      inner ψ ψ @?= (6 + sqrt 2) / 8
+      norm ψ @?= sqrt ((6 + sqrt 2) / 8)
+      (1 / (norm ψ :+ 0)) .* ψ @?= φ
       inner φ (apply (measureProjection 2 0 0) φ) @?= 4 / (6 + sqrt 2)
       inner φ (applyOp (Z ⊗ I) φ) @?= (2 - sqrt 2) / (6 + sqrt 2)
-  , testCase "states of different lengths are added exactly when the roots are rational" $
+  , testCase "states of different lengths" $ do
+      let bisector = normalize (ket [0] .+ applyOp H (ket [0]))
+      inner (ket [0]) bisector @?= (cosPi (1/8) :+ 0)
+      bisector @?= applyOp (R Y (1/4)) (ket [0])
       normalize (ket [0] .+ ket [1]) .+ normalize (ket [0] .- ket [1]) @?= sqrt 2 .* ket [0]
-  , fails "the inner product of states of lengths 1 and √(2+√2)" "rational numbers only" $
-      inner (ket [0]) (normalize (ket [0] .+ applyOp H (ket [0])))
+      norm (bisector .+ ket [0]) @?= 2 * cosPi (1/16)
   ]
 
 genBits :: Int -> Gen [Bit]

@@ -62,8 +62,9 @@ library
       -- QOp program transformations for optimization and analysis:
       QPP.Rewrite
       QPP.Util
-      -- The complex numbers of the backends, rounded and exact:
+      -- The numbers of the backends, rounded and exact:
       QPP.Complex
+      QPP.Complex.Exact
       QPP.Cyclo
       -- HQP Semantics backend implementations:
       QPP.Semantics

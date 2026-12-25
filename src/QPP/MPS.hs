@@ -604,7 +604,8 @@ innerMPS x0 y0
 -- | States form a vector space. The class methods return no profile; call
 --   `addMPS` or `tensorMPS` where the statistics matter.
 instance HilbertSpace MPS where
-  type Scalar MPS = ComplexT
+  type Scalar  MPS = ComplexT
+  type Realnum MPS = RealT
 
   (.*) c ψ = scale c ψ
   (.+) ψ φ = fst (addMPS ψ φ)

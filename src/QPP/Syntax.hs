@@ -109,19 +109,19 @@ instance Operator QOp
 -- Shared semantic support
 --------------------------------------------------------------------------------
 
-type RealT = Double        -- what is observed: probabilities, norms, random numbers
-
 type Outcomes = [Bit]      -- head = most recent
-type RNG      = [RealT]    -- infinite stream in [0,1)
+type RNG      = [Double]   -- infinite stream in [0,1)
 
 {-| We define a HilbertSpace typeclass, which we will use for states.
-    Tensor product, direct sum, adjoint, and composition are inherited from Operator.
-    The scalars are the complex numbers of the backend: rounded ones ("QPP.Complex")
-    or exact ones ("QPP.Cyclo").
+    The tensor product is inherited from HasTensorProduct.
+    The scalars are the complex numbers of the backend, and lengths are its real numbers:
+    rounded ones ("QPP.Complex") or exact ones ("QPP.Complex.Exact").
  -}
 -- ANCHOR: hilbertspace-class
-class (Floating (Scalar v), HasTensorProduct v) => HilbertSpace v where
-  type Scalar v
+class (Floating (Scalar v), Floating (Realnum v), Ord (Realnum v), HasTensorProduct v)
+    => HilbertSpace v where
+  type Scalar  v              -- Complex numbers
+  type Realnum v              -- Real numbers
 
   (.*)  :: Scalar v -> v -> v -- Scalar-vector multiplication
   (.+)  :: v -> v -> v        -- Vector-vector addition
@@ -129,7 +129,7 @@ class (Floating (Scalar v), HasTensorProduct v) => HilbertSpace v where
 
   inner     :: v -> v -> Scalar v -- Inner product
   normalize :: v -> v
-  norm      :: v -> RealT         -- Vector 2-norm
+  norm      :: v -> Realnum v     -- Vector 2-norm
 -- ANCHOR_END: hilbertspace-class
 
 infixr 8 .*

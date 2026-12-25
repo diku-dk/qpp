@@ -13,27 +13,30 @@ an example and the rules of the translation.
 ### Exact amplitudes, and numbers that come with the backend
 
 `QPP.Semantics.Exact` is a state-vector backend without rounding. Its
-amplitudes are the finite sums Σ c·e^{iπq} with rational c and q, defined in
-the new module `QPP.Cyclo`. Two numbers, states or operators are equal exactly
+amplitudes are built from the finite sums Σ c·e^{iπq} with rational c and q (the
+new module `QPP.Cyclo`) and from square roots of positive real numbers (the new
+module `QPP.Complex.Exact`). Two numbers, states or operators are equal exactly
 when `==` says so. It has the names of the other backends, so a program
 changes to it with one import line. The README section "Exact amplitudes"
 lists what differs.
 
-To make this possible, the complex numbers now come with the backend and not
-with the syntax. Every backend exports `ComplexT`, `:+`, `realPart`,
-`imagPart`, `magnitude` and `cisPi`.
+To make this possible, the numbers now come with the backend and not with the
+syntax. Every backend exports `ComplexT`, `RealT`, `:+`, `realPart`,
+`imagPart`, `magnitude`, `cisPi`, `cosPi` and `toDouble`.
 
 | What | Before | Now |
 |---|---|---|
-| `ComplexT` | exported by `QPP` | exported by each backend. Code without a backend imports it from the new module `QPP.Complex` |
+| `ComplexT`, `RealT` | exported by `QPP` | exported by each backend. Code without a backend imports them from the new module `QPP.Complex` |
 | `:+`, `realPart`, `imagPart`, `magnitude` | from `Data.Complex` | also exported by each backend. A program that imports `Data.Complex` still compiles with the floating-point backends, but its names clash with those of the exact one |
 | e^{iπq} | `cisPi` of `QPP.MPS` | `cisPi`, exported by each backend |
 | The complex conjugate | `conjugate` of `Data.Complex` | also `adj` |
 | `piRadians` | exported by `QPP.Semantics` | internal to `QPP.Complex`; use `cisPi` |
-| `HilbertSpace` | the associated types `Scalar` and `Realnum`, with `Scalar v ~ Complex (Realnum v)` | `Scalar` only, which is in `Floating`. `norm` returns a `RealT` and has no default definition |
+| `RNG` | `[RealT]` | `[Double]` |
+| `HilbertSpace` | `Scalar v ~ Complex (Realnum v)` | `Scalar v` and `Realnum v` are both in `Floating`, and `Realnum v` is in `Ord`. `norm` has no default definition |
 
-An instance of `HilbertSpace` has to drop `Realnum` and define `norm`, for
-instance as `norm x = sqrt (realPart (inner x x))`.
+An instance of `HilbertSpace` has to define `norm`, for instance as
+`norm x = sqrt (realPart (inner x x))`. A program that is to run on the exact
+backend too writes `RealT`, not `Double`, for its lengths and probabilities.
 
 ### The site matrices of a matrix product state are applied from right to left
 

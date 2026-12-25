@@ -1,9 +1,9 @@
--- | Exact complex numbers: finite sums of phases, Σ c·e^{iπq}, with rational
---   c and q. Mathematicians call them the cyclotomic numbers.
+-- | Finite sums of phases, Σ c·e^{iπq}, with rational c and q. Mathematicians
+--   call them the cyclotomic numbers.
 --
 --   They are the amplitudes of circuits whose angles are rational multiples
 --   of π. They are added, multiplied, divided, conjugated and compared
---   without rounding.
+--   without rounding. "QPP.Complex.Exact" adds square roots to them.
 --
 --   A number is stored as its sum: a map from each q to its c. Phases multiply
 --   by adding their angles, so numbers multiply as polynomials do. The one
@@ -23,24 +23,23 @@
 --   phases of order 2n, a space of dimension φ(2n), so they are a basis of it.
 --   Whether a phase is kept does not depend on n.
 --
---   This module defines the same names as "QPP.Complex", its floating-point
---   counterpart. Amplitudes are exact, and what is observed of them
---   (`realPart`, `imagPart`, `magnitude`) is a rounded `RealT`.
+--   We use the second rule for the primes up to 8192 only, so we need not find
+--   the large factors of a denominator. A number has at most 4096 phases. The
+--   difference of two numbers then has at most 8192, too few for all corners
+--   of a larger polygon, so the rule could not make it 0.
 module QPP.Cyclo
-  ( ComplexT, pattern (:+), realPart, imagPart, magnitude, cisPi
-  , Cyclo, asRational, realValue
+  ( Cyclo, phase, asRational, cosines, rounded, size, within
   ) where
 
-import qualified Data.Complex as Double
 import Data.List (foldl')
 import qualified Data.Map.Strict as Map
 import Data.Map.Strict (Map)
 import Data.Ratio ((%), numerator, denominator)
-import QPP.Syntax (RealT, HasAdjoint(..))
+import QPP.Syntax (HasAdjoint(..))
 
-newtype Cyclo = Cyclo (Map Rational Rational) deriving Eq
-
-type ComplexT = Cyclo
+-- | The order is the one of the maps, and says nothing about the values. It is
+--   there to put numbers in some fixed order.
+newtype Cyclo = Cyclo (Map Rational Rational) deriving (Eq, Ord)
 
 
 --------------------------------------------------------------------------------
@@ -48,8 +47,8 @@ type ComplexT = Cyclo
 --------------------------------------------------------------------------------
 
 -- | The phase e^{iπq}.
-cisPi :: Rational -> Cyclo
-cisPi q = sumOf [(q, 1)]
+phase :: Rational -> Cyclo
+phase q = sumOf [(q, 1)]
 
 -- | The number Σ c·e^{iπq} with the pairs (q, c).
 sumOf :: [(Rational, Rational)] -> Cyclo
@@ -71,13 +70,20 @@ collect :: [(Rational, Rational)] -> Cyclo
 collect = Cyclo . Map.filter (/= 0) . foldl' add Map.empty
   where add terms (q, c) = within (Map.size terms + 1) (Map.insertWith (+) q c terms)
 
--- | The one limit on exact numbers. Sums are checked in `collect`, and a
---   division is checked before it starts.
+-- | The number of phases in the sum.
+size :: Cyclo -> Int
+size (Cyclo a) = Map.size a
+
+-- | The one limit on exact numbers. It is checked while a sum is added up,
+--   before a division starts, and when a number gets a new square root.
 within :: Integral n => n -> a -> a
-within size x
-  | size <= 4096 = x
-  | otherwise    = error "Cyclo: an exact number has more than 4096 phases. \
-                         \Use angles with smaller denominators."
+within phases x
+  | toInteger phases <= limit = x
+  | otherwise = error ("An exact number has more than " ++ show limit ++ " phases. \
+                       \Use angles with smaller denominators, or fewer square roots.")
+
+limit :: Integer
+limit = 4096
 
 
 --------------------------------------------------------------------------------
@@ -89,8 +95,8 @@ instance Num Cyclo where
   Cyclo a * Cyclo b = sumOf [ (p + q, c * d) | (p, c) <- Map.toList a, (q, d) <- Map.toList b ]
   negate (Cyclo a)  = Cyclo (Map.map negate a)
   fromInteger n     = fromRational (fromInteger n)
-  abs x             = sqrt (adj x * x)
-  signum x          = if x == 0 then 0 else x / abs x
+  abs               = error "Cyclo: an absolute value need not be a sum of phases"
+  signum            = error "Cyclo: a sign need not be a sum of phases"
 
 -- | 1/x is found by rationalizing the denominator, as in
 --   1/(a + b√2) = (a − b√2) / (a² − 2b²). With n the order of the phases of x
@@ -99,11 +105,15 @@ instance Num Cyclo where
 --
 --   1/x can have up to n/2 phases. This is checked first, because the
 --   coefficients of x·y get twice as long in every step: with an angle that
---   was a `Double`, n is about 2^55, and the 55 steps would never end.
+--   was a `Double`, n is about 2^55, and the 55 steps would never end. But x/x
+--   is 1 for every x, and that is how a normalized state gets the length 1.
 instance Fractional Cyclo where
   fromRational c = sumOf [(0, c)]
+  x / y
+    | x == y && y /= 0 = 1
+    | otherwise        = x * recip y
   recip x@(Cyclo a) = case Map.toList a of
-    []       -> error "Cyclo: division by zero"
+    []       -> error "Division by zero"
     [(q, c)] -> sumOf [(-q, 1 / c)]
     _        -> within (n `div` 2) (y * recip (x * y))
     where n = 2 * foldr (lcm . denominator) 1 (Map.keys a)
@@ -126,78 +136,37 @@ asRational (Cyclo a) = case Map.toList a of
   [(0, c)] -> Just c
   _        -> Nothing
 
--- | The square root of a rational is a sum of phases, by Gauss's sum. The root
---   of another number may be one, as √(2+√2) = 2cos(π/8) is, or not, as
---   √(1+√2) is not; `sqrt` takes rational numbers only. The other functions of
---   this class are not supported, because their values are in general not sums
---   of phases. Write a phase as @cisPi q@.
-instance Floating Cyclo where
-  sqrt x = case asRational x of
-    Just r | r < 0     -> cisPi (1/2) * sqrt (-x)
-           | r == 0    -> 0
-           | otherwise -> root (numerator r * denominator r) / fromInteger (denominator r)
-    Nothing            -> error ("Cyclo: sqrt takes rational numbers only, not " ++ show x)
-    where
-      root 1 = 1
-      root n | n `mod` (p*p) == 0 = fromInteger p * root (n `div` (p*p))
-             | otherwise          = gauss p * root (n `div` p)
-        where p = head (primes n)
-      -- For an odd prime p, Σ e^{2πik²/p} over 0 <= k < p is √p if p = 1 modulo
-      -- 4, and i√p if p = 3 modulo 4. The quarter turn takes the i away.
-      gauss 2 = cisPi (1/4) + cisPi (-1/4)
-      gauss p = sumOf [ (2*k*k % p - quarter, 1) | k <- [0 .. p-1] ]
-        where quarter = if p `mod` 4 == 3 then 1/2 else 0
-  pi    = unsupported "pi" ()
-  exp   = unsupported "exp";    log   = unsupported "log"
-  sin   = unsupported "sin";    asin  = unsupported "asin"
-  cos   = unsupported "cos";    acos  = unsupported "acos"
-  tan   = unsupported "tan";    atan  = unsupported "atan"
-  sinh  = unsupported "sinh";   asinh = unsupported "asinh"
-  cosh  = unsupported "cosh";   acosh = unsupported "acosh"
-  tanh  = unsupported "tanh";   atanh = unsupported "atanh"
-
-unsupported :: String -> a -> b
-unsupported f _ = error ("Cyclo: exact numbers do not support " ++ f ++ ". Write the phase e^(iπq) as cisPi q.")
-
 
 --------------------------------------------------------------------------------
--- Real and imaginary parts
+-- The values of real numbers
 --------------------------------------------------------------------------------
 
--- | The number a + ib. A `RealT` is a binary fraction, and is taken at that
---   value. As a pattern, @a :+ b@ gives the rounded parts of a number.
-pattern (:+) :: RealT -> RealT -> Cyclo
-pattern a :+ b <- ((\x -> (realPart x, imagPart x)) -> (a, b))
-  where a :+ b = fromRational (toRational a) + cisPi (1/2) * fromRational (toRational b)
-{-# COMPLETE (:+) #-}
+-- | A real number equals its real part Σ c·cos(πq). These are the pairs (q, c),
+--   with q in [0,1/2), because cos(πq) = −cos(π(1−q)).
+cosines :: Cyclo -> [(Rational, Rational)]
+cosines (Cyclo a) = Map.toList $ Map.filter (/= 0) $ Map.fromListWith (+)
+  [ if q < 1/2 then (q, c) else (1 - q, -c) | (q, c) <- Map.toList a, q /= 1/2 ]
 
-infix 6 :+
-
-realPart, imagPart, magnitude :: Cyclo -> RealT
-realPart x         = fromRational (realValue x)
-imagPart x         = realPart (cisPi (-1/2) * x)
-magnitude (a :+ b) = Double.magnitude (a Double.:+ b)
-
--- | The real part of a number, rounded to a relative error below 2^-60.
+-- | The value of a real number, with a relative error below 2^-80.
 --
---   It is a sum Σ c·cos(πq) whose terms can nearly cancel. The cosines are
---   therefore computed with more and more bits, until the sum is large beside
---   their errors. That happens for every number but 0, and 0 is recognized
---   before anything is rounded.
-realValue :: Cyclo -> Rational
-realValue x
-  | real == 0 = 0
-  | otherwise = head [ v | bits <- iterate (*2) 80, let v = rounded bits, abs v > size / 2^(bits - 60) ]
+--   The terms c·cos(πq) can nearly cancel. The cosines are therefore computed
+--   with more and more bits, until the sum is large beside their errors. That
+--   happens for every number but 0, and 0 is recognized before anything is
+--   rounded.
+rounded :: Cyclo -> Rational
+rounded x
+  | x == 0    = 0
+  | otherwise = head [ v | bits <- iterate (*2) 100, let v = value bits, abs v > scale / 2^(bits - 80) ]
   where
-    real@(Cyclo a) = (x + adj x) / 2
-    size           = sum (Map.map abs a)
-    rounded bits   = sum [ c * cosine q | (q, c) <- Map.toList a ]
-      where cosine = cosPi bits
+    terms      = cosines x
+    scale      = sum [ abs c | (_, c) <- terms ]
+    value bits = sum [ c * cosine q | (q, c) <- terms ]
+      where cosine = cosineTo bits
 
 -- | cos(πq) for q in [0,1), with an error below 2^-bits. It is the power series
 --   of the cosine in fixed-point arithmetic: the integer k stands for k/one.
-cosPi :: Int -> Rational -> Rational
-cosPi bits = cosine
+cosineTo :: Int -> Rational -> Rational
+cosineTo bits = cosine
   where
     cosine q = sum (takeWhile (/= 0) (scanl next one [1..])) % one
       where next term k = -(term * x * x) `quot` (one * one * (2*k - 1) * (2*k))
@@ -230,24 +199,15 @@ split p n
   | n `mod` p == 0 = let (pk, m) = split p (n `div` p) in (p * pk, m)
   | otherwise      = (1, n)
 
--- | The primes that divide n, in increasing order.
+-- | The primes up to 2·`limit` that divide n, in increasing order.
 primes :: Integer -> [Integer]
-primes 1 = []
-primes n = p : primes (snd (split p n))
-  where p = head ([ d | d <- takeWhile (\d -> d*d <= n) [2..], n `mod` d == 0 ] ++ [n])
+primes = divisors smallPrimes
+  where
+    divisors (p : ps) n
+      | n == 1         = []
+      | n `mod` p == 0 = p : divisors ps (snd (split p n))
+      | otherwise      = divisors ps n
+    divisors [] _      = []
 
-
---------------------------------------------------------------------------------
--- Printing
---------------------------------------------------------------------------------
-
--- | An expression that can be pasted back: @1/2*cisPi(1/4) - 1/2*cisPi(3/4)@.
-instance Show Cyclo where
-  showsPrec d (Cyclo a) = case Map.toList a of
-      []     -> showString "0"
-      t : ts -> showParen (d > 6) $ showString $
-                  (if snd t < 0 then "-" else "") ++ term t ++ concatMap signed ts
-    where signed t       = (if snd t < 0 then " - " else " + ") ++ term t
-          term (0, c)    = fraction (abs c)
-          term (q, c)    = (if abs c == 1 then "" else fraction (abs c) ++ "*") ++ "cisPi(" ++ fraction q ++ ")"
-          fraction r     = show (numerator r) ++ (if denominator r == 1 then "" else "/" ++ show (denominator r))
+smallPrimes :: [Integer]
+smallPrimes = [ n | n <- [2 .. 2 * limit], and [ n `mod` d /= 0 | d <- takeWhile (\d -> d*d <= n) [2..] ] ]

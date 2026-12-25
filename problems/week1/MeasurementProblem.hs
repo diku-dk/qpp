@@ -52,7 +52,7 @@ prob projOp psi = 0 -- TODO: use `apply` and `inner`
 postMeasurementState :: OpT -> StateT -> StateT
 postMeasurementState projOp psi = psi -- TODO: apply the projector, then `normalize`
 
-biasedCoin :: Double -> StateT
+biasedCoin :: RealT -> StateT
 biasedCoin p = ket [0] -- TODO: build sqrt(p)|0> + sqrt(1-p)|1>
 
 

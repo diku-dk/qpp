@@ -57,10 +57,10 @@ postMeasurementState projOpT psi =
    in
       ( 1 / sqrt (inner postState postState)) .* postState -- then `normalize`
 
-biasedCoin :: Double -> StateT
-biasedCoin p = 
+biasedCoin :: RealT -> StateT
+biasedCoin p =
    let
-      rotAngle = 2 * acos (sqrt p) * (1 / pi) 
+      rotAngle = 2 * acos (sqrt (toDouble p)) * (1 / pi)
    in
       -- R Y theta |0> = cos(pi theta/2)|0> + sin(pi theta/2)|1>, so choosing
       -- pi theta/2 = acos(sqrt p) gives exactly sqrt(p)|0> + sqrt(1-p)|1>.

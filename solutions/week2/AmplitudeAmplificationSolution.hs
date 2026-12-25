@@ -61,7 +61,7 @@ projectMarked :: StateT -> StateT
 projectMarked = apply (measureProjection 2 0 1) . apply (measureProjection 2 1 1)
 
 -- | P(marked) = <psi|P|psi>, real because P is a projector.
-probMarked :: StateT -> Double
+probMarked :: StateT -> RealT
 probMarked psi = realPart (inner psi (projectMarked psi))
 
 main :: IO ()

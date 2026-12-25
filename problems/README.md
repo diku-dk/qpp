@@ -59,4 +59,5 @@ Every sheet imports `QPP` (syntax, rewriting, pretty-printing) plus exactly one
 backend, `QPP.Semantics.MPS`. Swapping that single import line to
 `QPP.Semantics.Matrix`, `QPP.Semantics.Statevector` or `QPP.Semantics.Exact`
 switches backends. The last one computes without rounding, so probabilities
-print as `1/5` and not as `0.19999999999999998`.
+print as `1/5` and not as `0.19999999999999998`. Write `RealT`, not `Double`, as
+the type of lengths and probabilities: each backend has its own real numbers.

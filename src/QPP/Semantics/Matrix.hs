@@ -154,7 +154,8 @@ instance Operator CMat
 are also linear operators by Riesz representation), but we can also treat them like vectors,
 so we implement the VectorSpace operations. -}
 instance HilbertSpace CMat where
-    type Scalar CMat = ComplexT
+    type Scalar  CMat = ComplexT
+    type Realnum CMat = RealT
 
     (.*) = scale
     (.+) a b = a+b
