@@ -64,11 +64,13 @@ module QPP.Semantics.MPS
   , approxCfg, moveCenterToPhys, bondDimensions, maxBondDimension
     -- Diagrams of sites and stored states, from "QPP.PrettyPrint.MPS"
   , DiagramRow(..), showTikZRows, showTikZSites, showTikZMPS, showTikZAutomaton
+    -- The numbers of the amplitudes
+  , module QPP.Complex
   ) where
 
-import Data.Complex (Complex(..))
 import qualified Data.Set as S
 import QPP.Syntax
+import QPP.Complex
 import QPP.Util
 import QPP.Semantics
 import QPP.MPS
@@ -112,8 +114,8 @@ applyAt k e ψ = case e of
     Phase θ       -> scale (cisPi θ) ψ
     Permute ks    -> permute k ks ψ
     R u θ | u `notElem` [X, Y, Z]
-          -> scale (cos a :+ 0) ψ `plus` scale (0 :+ (-sin a)) (applyAt k u ψ)
-      where a = piRadians (θ / 2)
+          -> scale (cosine :+ 0) ψ `plus` scale (0 :+ (-sine)) (applyAt k u ψ)
+      where cosine :+ sine = cisPi (θ / 2)
     C u           -> ψ0 `plus` applyAt (k+1) u ψ1
     DirectSum u v -> applyAt (k+1) u ψ0 `plus` applyAt (k+1) v ψ1
     Compose u v   -> applyAt k u (applyAt k v ψ)

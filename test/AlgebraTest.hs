@@ -1,7 +1,7 @@
 {-# LANGUAGE ScopedTypeVariables #-}
 -- | Algebraic identities of the QOp algebra and the simplifier rewrite rules.
---   Properties compare matrix denotations across all three backends (see
---   `eqMat`); identity-axis regressions use the original dense semantics as
+--   Properties compare matrix denotations across the three floating-point
+--   backends (see `eqMat`); identity-axis regressions use the original dense semantics as
 --   their oracle. High coverage for the structural simplifier and `dagger`.
 --
 --   Grouped per the README backlog:

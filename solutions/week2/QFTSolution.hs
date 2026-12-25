@@ -3,8 +3,6 @@ module Main where
 import QPP
 import QPP.Semantics.MPS
 
-import Data.Complex (Complex((:+)), magnitude)
-
 {-| SOLUTIONS: the Quantum Fourier Transform.
 
 This exercise accompanies the "Efficient Quantum Algorithms and the QFT"
@@ -112,7 +110,7 @@ qftColumn :: Int -> Int -> [ComplexT]
 qftColumn n x =
     let nn = 2 ^ n :: Int
         s  = 1 / sqrt (fromIntegral nn)
-    in  [ (s :+ 0) * exp (0 :+ (2 * pi * fromIntegral (x * y) / fromIntegral nn))
+    in  [ s * cisPi (2 * fromIntegral (x * y) / fromIntegral nn)   -- cisPi q = e^{i pi q}
         | y <- [0 .. nn - 1] ]
 
 -- | Largest deviation between a circuit and the closed-form QFT, over all

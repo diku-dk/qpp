@@ -1,9 +1,10 @@
 module Programs.Qubitization where
 
 import QPP
+import QPP.Complex
 import Programs.RootFinding
 
-import Data.Complex (Complex((:+)), realPart, imagPart,magnitude,polar)
+import Data.Complex (polar)
 import qualified Data.Vector as V
 import Data.List (foldl')
 

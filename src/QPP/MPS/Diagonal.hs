@@ -13,11 +13,11 @@
 --       the raw entry, remap outcomes to logical order via `phys2log`.
 module QPP.MPS.Diagonal where
 
-import Data.Complex (Complex(..), conjugate, magnitude, realPart)
 import qualified Data.Vector as V
 import Data.Vector ((!), (//))
 import Data.List (foldl')
 import QPP.Syntax
+import QPP.Complex
 import QPP.MPS hiding (step)   -- `step` names the local sampling steps here
 import QPP.Semantics.Matrix (CMat, CVec)
 
@@ -136,7 +136,7 @@ fromDiagMPS dm =
 --   when integrating out one site.)
 gMatrix :: DiagSite -> CMat
 gMatrix (DiagSite v0 v1) =
-  let outerC u = H.outer (cmap conjugate u) u
+  let outerC u = H.outer (cmap adj u) u
   in outerC v0 + outerC v1
 
 -- | Right-chain @R[p][α,β] = ∏_{q > p} G_q[α,β]@, computed as elementwise

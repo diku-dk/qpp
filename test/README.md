@@ -8,14 +8,16 @@ Run everything with `cabal test all`. Run one suite with `cabal test AlgebraTest
 or with tasty options via `cabal run AlgebraTest -- -p '/pushComposes/'`.
 
 Backends are abbreviated MS (`QPP.Semantics.Matrix`, the dense reference),
-MPS (`QPP.Semantics.MPS`) and SV (`QPP.Semantics.Statevector`), matching the
-qualified import aliases used in the test files.
+MPS (`QPP.Semantics.MPS`), SV (`QPP.Semantics.Statevector`) and EX
+(`QPP.Semantics.Exact`), matching the qualified import aliases used in the
+test files.
 
 ## Test suites
 
 | Suite | What it covers |
 |---|---|
-| `BackendValidation` | Cross-backend matrix equivalence (MS ↔ MPS ↔ SV), unitarity, adjoint involution, rotation algebra, permutation inverse. `applyOp` in every backend: it is `apply (evalOp e)`, gives the same state in all three, and rejects a state of another size. Has caught six MPS/SV bugs to date. |
+| `BackendValidation` | Cross-backend matrix equivalence (MS ↔ MPS ↔ SV ↔ EX), unitarity, adjoint involution, rotation algebra, permutation inverse. `applyOp` in every backend: it is `apply (evalOp e)`, gives the same state in all four, and rejects a state of another size. Has caught six MPS/SV bugs to date. |
+| `ExactTest` | The exact numbers (`QPP.Cyclo`) and the exact semantics, compared with `==` and no tolerance. Numbers: the laws of `+`, `*`, `/` and `adj` on random sums of phases, their values against the floating-point ones, the regular polygons, square roots of rationals, real and imaginary parts, also of sums that nearly cancel, printing, and the errors (division by zero, an unsupported root or function, more than 4096 phases). Circuits: `u ∘ adj u` is the identity, `qft n` is the Fourier matrix for n up to 5, unitaries keep the length. States: `normalize` is exact for projected states, also when the length is not an exact number. Programs against SV on a shared supply of samples, 1200 measurements, whose probability 2⁻¹²⁰⁰ is below the smallest `Double`, a run of unlikely outcomes, and angles converted from a `Double`. |
 | `StatevectorTest` | The state-vector semantics on its own. Agreement with MS for every arity from 0 to 8 qubits: random expressions, several states side by side (`applyOp e ψ = M(e) ψ`), and every constructor in fixed positions. Each rule of the semantics as it is written, on the halves of a state and on the rows and columns of its table, with no operator matrix. Linearity, norm, adjoints, sizes, several states at once. Programs against MS on a shared supply of samples, `measure1` against the amplitudes, `Initialize`. The worked examples of the lecture notes. |
 | `BitTest` | The classical bit `Bit` (`QPP.Bit`): `+` and `*` modulo 2, printing as 0 and 1, the conversions from `Bool` and `Int` and to `Int`, the error for a number that is not a bit (including `ket [0,2]`), and the sum of a list of bits as its parity. |
 | `MPSTest` | MPS-internal invariants the cross-backend suites can't see: canonical-center validity (isometry check per site) after random ops/measurements, *binding* truncation (`approxCfg` with maxBond below the bond dimension that the state needs, which a dense SVD confirms), profiling stats, deterministic program-level oracle vs MS on a shared RNG, `R` with `Phase`/`Adjoint`-carrying axes, the arity check of `apply`, `applyOp`, `applyProfiled` and the unitary steps of a program. Canonical compression of sums: fixed cases (the Fourier transform of a basis state is stored as a product state and loses nothing under maxBond 1; W and GHZ states before and after the Fourier transform), and over `RandomQOp` and pairs of ops the stored bond dimensions are the Schmidt ranks of the dense state at the bonds of the stored chain, and under a cap the distance from the exact state is at most the profile's `normError`. |
@@ -68,7 +70,7 @@ group checks this against a size measure.
 
 | Property | Idea |
 |---|---|
-| `MPS matches MS`, `SV matches MS` | Full-matrix equivalence via `to (MPS.evalOp op) :: CMat` vs `MS.evalOp op` (and likewise SV). |
+| `MPS matches MS`, `SV matches MS`, `Exact matches MS` | Full-matrix equivalence via `to (MPS.evalOp op) :: CMat` vs `MS.evalOp op` (and likewise SV and EX). |
 | `applyOp e = apply (evalOp e), the same in every backend` | On a random basis state, `applyOp` and `apply . evalOp` of each backend give the state of the Matrix backend. |
 | `applyOp rejects a state of another size` | A 2-qubit operator on a 3-qubit state is an error in each backend. |
 | `MPS output is unitary` | `U · U† = I` for the materialized MPS matrix. |
@@ -107,7 +109,7 @@ each value of the qubits of `v`.
 
 Most properties compare both sides under MS, MPS and SV (`eqMat`), so a
 failure names the backend that disagrees. Identity-axis phase regressions
-compare the rewritten term in all three backends with the original dense
+compare the rewritten term in these three backends with the original dense
 semantics; this also covers zero-qubit rotations that MPS cannot evaluate
 before rewriting.
 
@@ -240,10 +242,11 @@ has these for SV, up to 8 qubits; they remain open for MPS.
    algebraic identities and rewrite rules → `AlgebraTest`; matrix-prep
    specific → `MatrixPrepTest`; MPS internals → `MPSTest`; measurement and
    sampling → `SamplingTest`; QFT → `QFTTest`; the state-vector semantics on
-   its own → `StatevectorTest`; the output for Quantinuum's tools →
-   `HurgTest`.
+   its own → `StatevectorTest`; exact numbers and the exact semantics →
+   `ExactTest`; the output for Quantinuum's tools → `HurgTest`.
 2. Write the property as `forAll genQOpAt …` or against `RandomQOp` /
    `RandomMatrix` / `RandomVec` from the generators above.
 3. Match matrices via the `(~~)` operator (L1 diff < `tol`), or `eqMat` in
-   `AlgebraTest` to check under all three backends at once.
+   `AlgebraTest` to check under the three floating-point backends at once.
+   Compare exact numbers, states and operators with `==`.
 4. Register in the suite's `defaultMain` group.

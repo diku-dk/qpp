@@ -3,8 +3,6 @@ module Main where
 import QPP
 import QPP.Semantics.MPS
 
-import Data.Complex (realPart)
-
 {-| SOLUTIONS: the Output Problem and Amplitude Amplification.
 
 This exercise accompanies "The Output Problem and Amplitude Amplification"

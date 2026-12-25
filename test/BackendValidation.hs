@@ -4,6 +4,7 @@ module Main where
 import QPP
 import QPP.Util (permInvert)
 import QPP.Semantics (Convertible(..))
+import qualified QPP.Semantics.Exact       as EX
 import qualified QPP.Semantics.Matrix      as MS
 import qualified QPP.Semantics.MPS         as MPS
 import qualified QPP.Semantics.Statevector as SV
@@ -38,8 +39,15 @@ prop_sv_matches_ms (RandomQOp _ op) =
       msv  = to (SV.evalOp op) :: CMat
   in mref ~~ msv
 
+-- | The rounded matrix of the Exact validator is that of the Matrix backend's evalOp.
+prop_exact_matches_ms :: RandomQOp -> Property
+prop_exact_matches_ms (RandomQOp _ op) =
+  let mref = MS.evalOp op
+      mex  = to (EX.evalOp op) :: CMat
+  in mref ~~ mex
+
 -- | `applyOp` is a name of every backend, with @applyOp e = apply (evalOp e)@,
---   and on the same basis state the three backends give the same state.
+--   and on the same basis state the four backends give the same state.
 prop_applyOp :: RandomQOp -> Property
 prop_applyOp (RandomQOp n op) =
   forAll (vectorOf n (elements [0, 1])) $ \bits ->
@@ -51,6 +59,8 @@ prop_applyOp (RandomQOp n op) =
          , SV.apply (SV.evalOp op) (SV.ket bits)
          , dense (MPS.applyOp op (MPS.ket bits))
          , dense (MPS.apply (MPS.evalOp op) (MPS.ket bits))
+         , to (EX.applyOp op (EX.ket bits))
+         , to (EX.apply (EX.evalOp op) (EX.ket bits))
          ]
 
 -- | MPS evalOp output is unitary: M · M† = I.
@@ -93,14 +103,14 @@ prop_R_inverse (RotGen n ax θ) =
   in m ~~ identCMat (2 ^ n)
 
 -- | The angle of an `R` has the period 4 and that of a `Phase` the period 2,
---   in every backend and for any number of periods. The backends share the
---   conversion `piRadians`, which reduces the angle as a `Rational`; an angle
+--   in every backend and for any number of periods. The rounded backends share
+--   the conversion `cisPi`, which reduces the angle as a `Rational`; an angle
 --   multiplied by π unreduced is off by about 1e-16 times its size.
 prop_angle_periods :: RotGen -> Property
 prop_angle_periods (RotGen _ ax θ) =
   forAll (choose (-10 ^ (12 :: Int), 10 ^ (12 :: Int))) $ \k ->
     let turns       = fromInteger k :: Rational
-        backends op = [ MS.evalOp op, to (MPS.evalOp op), to (SV.evalOp op) ] :: [CMat]
+        backends op = [ MS.evalOp op, to (MPS.evalOp op), to (SV.evalOp op), to (EX.evalOp op) ] :: [CMat]
         same a b    = conjoin (zipWith (~~) (backends a) (backends b))
     in counterexample ("k = " ++ show k) $
          same (R ax (θ + 4 * turns)) (R ax θ)
@@ -117,14 +127,16 @@ prop_permute_inverse (Perm p) =
 -- Unit tests (fixed cases for regression coverage)
 ------------------------------------------------------------------------
 
--- | Compare op's matrix across all three backends.
+-- | Compare op's matrix across all four backends.
 caseAllBackends :: String -> QOp -> TestTree
 caseAllBackends lbl op = testCase lbl $ do
   let mref = MS.evalOp op
       mmps = to (MPS.evalOp op) :: CMat
       msv  = to (SV.evalOp op)  :: CMat
+      mex  = to (EX.evalOp op)  :: CMat
   assertClose ("MPS vs MS: " ++ lbl) mref mmps
   assertClose ("SV  vs MS: " ++ lbl) mref msv
+  assertClose ("EX  vs MS: " ++ lbl) mref mex
 
 primTests :: TestTree
 primTests = testGroup "Primitives"
@@ -265,6 +277,7 @@ arityTests = testGroup "applyOp rejects a state of another size"
   [ testCase "Matrix"      $ rejected (MS.applyOp  (C X) (MS.ket  [0, 0, 0]))
   , testCase "Statevector" $ rejected (SV.applyOp  (C X) (SV.ket  [0, 0, 0]))
   , testCase "MPS"         $ rejected (MPS.applyOp (C X) (MPS.ket [0, 0, 0]))
+  , testCase "Exact"       $ rejected (EX.applyOp  (C X) (EX.ket  [0, 0, 0]))
   ]
   where
     rejected :: a -> Assertion
@@ -278,7 +291,7 @@ arityTests = testGroup "applyOp rejects a state of another size"
 -- Property suite
 ------------------------------------------------------------------------
 
--- | Use a modest number of tests since each evaluates 3 backends + ≤ 16 columns.
+-- | Use a modest number of tests since each evaluates 4 backends + ≤ 16 columns.
 qcOpts :: TestTree -> TestTree
 qcOpts = localOption (QuickCheckTests 50) . localOption (QuickCheckMaxSize 5)
 
@@ -286,6 +299,7 @@ propTests :: TestTree
 propTests = qcOpts $ testGroup "Properties"
   [ testProperty "MPS matches MS"           prop_mps_matches_ms
   , testProperty "SV  matches MS"           prop_sv_matches_ms
+  , testProperty "Exact matches MS"         prop_exact_matches_ms
   , testProperty "applyOp e = apply (evalOp e), the same in every backend" prop_applyOp
   , testProperty "MPS output is unitary"    prop_unitary_mps
   , testProperty "op ∘ adj op = I (MPS)"    prop_inverse_mps

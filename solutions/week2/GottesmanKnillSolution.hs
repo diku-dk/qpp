@@ -3,8 +3,6 @@ module Main where
 import QPP
 import QPP.Semantics.MPS
 
-import Data.Complex (magnitude)
-
 {-| SOLUTIONS: Classical Simulability and the Limits of Quantum Advantage.
 
 This exercise accompanies the "Classical Simulability and the Limits of

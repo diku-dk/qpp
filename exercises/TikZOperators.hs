@@ -94,7 +94,7 @@ ghzSites n = chain n (site 2 1 [h,0] [0,h]) (site 2 2 [1,0,0,0] [0,0,0,1]) (site
 wSites n = chain n (site 2 1 [c,0] [0,c]) (site 2 2 [1,0,0,1] [0,0,1,0]) (site 1 2 [0,1] [1,0])
   where c = 1 / sqrt (fromIntegral n)
 
-site :: Int -> Int -> [Q.ComplexT] -> [Q.ComplexT] -> MPS.Site
+site :: Int -> Int -> [MPS.ComplexT] -> [MPS.ComplexT] -> MPS.Site
 site r c m0 m1 = MPS.Site ((r><c) m0) ((r><c) m1)
 
 chain :: Int -> MPS.Site -> MPS.Site -> MPS.Site -> [MPS.Site]

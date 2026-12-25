@@ -31,9 +31,10 @@
 --   the operators' functions by the rules above. Only `adj`, `inner` and
 --   `norm` of an evaluated operator form its matrix. To take an adjoint
 --   without one, take it on the expression: @evalOp (adj e)@.
-module QPP.Semantics.Statevector where
+module QPP.Semantics.Statevector (module QPP.Semantics.Statevector, module QPP.Complex) where
 
 import QPP.Syntax
+import QPP.Complex
 import QPP.Semantics
 import QPP.Semantics.Matrix (CMat)
 import qualified QPP.Semantics.Matrix as M
@@ -78,10 +79,10 @@ applyOp :: QOp -> CMat -> CMat
 applyOp e ψ | rows ψ /= 2 ^ op_qubits e = wrongSize (op_qubits e) ψ
 applyOp e ψ = case e of
     Id _          -> ψ
-    Phase θ       -> scale (cis (piRadians θ)) ψ
+    Phase θ       -> scale (cisPi θ) ψ
     Permute ks    -> ψ ? map (sourceRow ks) [0 .. rows ψ - 1]
-    R u θ         -> scale (cos a :+ 0) ψ - scale (0 :+ sin a) (applyOp u ψ)
-      where a = piRadians (θ / 2)
+    R u θ         -> scale (cosine :+ 0) ψ - scale (0 :+ sine) (applyOp u ψ)
+      where cosine :+ sine = cisPi (θ / 2)
     C u           -> ψ0 `above` applyOp u ψ1
     DirectSum u v -> applyOp u ψ0 `above` applyOp v ψ1
     Compose u v   -> applyOp u (applyOp v ψ)
@@ -147,12 +148,12 @@ instance Operator OpT
 -- | Operators also form a vector space. The inner product and the norm are
 --   those of the operators' matrices, which are formed for the purpose.
 instance HilbertSpace OpT where
-  type Scalar  OpT = ComplexT
-  type Realnum OpT = RealT
+  type Scalar OpT = ComplexT
   c .* OpT n f       = OpT n (scale c . f)
   OpT n f .+ OpT m g = OpT (sameQubits n m) (\ψ -> f ψ + g ψ)
   OpT n f .- OpT m g = OpT (sameQubits n m) (\ψ -> f ψ - g ψ)
   inner u v          = inner (to u :: CMat) (to v)
+  norm u             = norm (to u :: CMat)
   normalize u        = (1 / (norm u :+ 0)) .* u
 
 -- | The projection onto "qubit k reads c" is (I + (−1)^c Z_k) / 2.

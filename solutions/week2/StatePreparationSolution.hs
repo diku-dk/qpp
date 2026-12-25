@@ -3,7 +3,6 @@ module Main where
 import QPP
 import QPP.Semantics.Matrix
 
-import Data.Complex (Complex((:+)), magnitude)
 import Data.Ratio (approxRational)
 
 {-| Exercise: State preparation and the Input Problem.

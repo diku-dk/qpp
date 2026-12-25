@@ -3,8 +3,6 @@ module Main where
 import QPP
 import QPP.Semantics.MPS
 
-import Data.Complex (realPart)
-
 {-| Exercise: Quantum Programs.
 
 This exercise accompanies the "Quantum Programs" problem sheet

@@ -44,12 +44,12 @@ module QPP.PrettyPrint.MPS
   , texNumber
   ) where
 
-import Data.Complex (Complex ((:+)), magnitude, phase)
+import Data.Complex (phase)
 import qualified Data.Vector as V
 import Numeric (showFFloat)
 import Numeric.LinearAlgebra (atIndex, cols, rows)
+import QPP.Complex (ComplexT, Complex ((:+)), magnitude)
 import QPP.MPS (MPS (..), Site (..))
-import QPP.Syntax (ComplexT)
 
 -- | One row of a diagram.
 data DiagramRow

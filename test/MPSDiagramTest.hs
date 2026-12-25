@@ -8,12 +8,13 @@
 module Main where
 
 import Control.Exception (ErrorCall (..), evaluate, try)
-import Data.Complex (Complex ((:+)), magnitude, mkPolar)
+import Data.Complex (mkPolar)
 import Data.List (isInfixOf, isPrefixOf, sort)
 import qualified Data.Vector as V
 import qualified Numeric.LinearAlgebra as H
 
 import QPP
+import QPP.Complex
 import qualified QPP.PrettyPrint.MPS as D
 import qualified QPP.Semantics.MPS as MPS
 

@@ -1,8 +1,9 @@
 {-# LANGUAGE TypeFamilies #-}
 
-module QPP.Semantics.Matrix where
+module QPP.Semantics.Matrix (module QPP.Semantics.Matrix, module QPP.Complex) where
 
 import QPP.Syntax
+import QPP.Complex
 import QPP.PrettyPrint.Op
 import QPP.Util
 import QPP.Semantics
@@ -58,7 +59,7 @@ evalOp :: QOp -> CMat
 evalOp op = case op of
   Id n -> ident (2^n)
 
-  Phase q -> scalar (cis (piRadians q))
+  Phase q -> scalar (cisPi q)
 
   X -> (2 >< 2) [0,1,
                  1,0]
@@ -80,10 +81,10 @@ evalOp op = case op of
   -- A rotation axis A is Hermitian as well as unitary, so A² = I and
   -- exp(-iπq/2·A) = cos(πq/2)·I - i·sin(πq/2)·A. No matrix exponential is needed.
   R axis q ->
-      let mat = evalOp axis
-          t   = piRadians (q / 2)
+      let mat            = evalOp axis
+          cosine :+ sine = cisPi (q / 2)
       in
-          (cos t :+ 0) .* ident (rows mat) .- (0 :+ sin t) .* mat
+          (cosine :+ 0) .* ident (rows mat) .- (0 :+ sine) .* mat
 
   Permute ks -> let
         n    = length ks
@@ -153,9 +154,8 @@ instance Operator CMat
 are also linear operators by Riesz representation), but we can also treat them like vectors,
 so we implement the VectorSpace operations. -}
 instance HilbertSpace CMat where
-    type Scalar  CMat = ComplexT 
-    type Realnum CMat = RealT
-    
+    type Scalar CMat = ComplexT
+
     (.*) = scale
     (.+) a b = a+b
     (.-) a b = a-b
@@ -168,6 +168,8 @@ instance HilbertSpace CMat where
                 sumElements (conj a * b)        
             else 
                 error $ "inner: incompatible shapes " ++ (show (m,n)) ++ " != " ++ (show (p,q))
+
+    norm x = sqrt (realPart (inner x x))
 
     normalize :: CMat -> CMat
     normalize s = let 

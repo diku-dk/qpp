@@ -2,6 +2,7 @@
 module Programs.SparseMatrixPreparation where
 
 import QPP
+import QPP.Complex (ComplexT)
 import QPP.Util
 
 import Programs.MatrixPreparation ( calculateComplexGate )

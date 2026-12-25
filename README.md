@@ -564,11 +564,68 @@ evalProg :: Program -> StateT -> RNG -> (StateT, Outcomes, RNG)
 | `QPP.Semantics.Matrix` | dense `hmatrix` matrices; the reference semantics |
 | `QPP.Semantics.Statevector` | `hmatrix` state vectors; one rule per `QOp` constructor, applied to the amplitudes without forming an operator matrix larger than 2×2 |
 | `QPP.Semantics.MPS` | matrix product states with truncation |
+| `QPP.Semantics.Exact` | state vectors with exact amplitudes; states and operators can be compared with `==` |
 | `QPP.Semantics.Stabilizer` | empty; writing the stabilizer-tableau backend is a course exercise |
 
 A program imports `QPP` and exactly one backend. `QPP` re-exports the syntax,
 rewriting and pretty-printing layers but no backend, so the choice of backend
 is always visible in the import list.
+
+A backend also brings its own numbers. These names come with every backend,
+and a program that uses them changes its numbers with its backend:
+
+```haskell
+ComplexT                       -- an amplitude: + - * /, literals, sqrt, and adj for the conjugate
+cisPi     :: Rational -> ComplexT                    -- the phase e^{iπq}
+(:+)      :: RealT -> RealT -> ComplexT              -- real and imaginary part; also a pattern
+realPart, imagPart, magnitude :: ComplexT -> RealT   -- RealT is Double
+```
+
+The first three backends take them from `QPP.Complex`, where `ComplexT` is
+`Complex Double`. The exact backend takes them from `QPP.Cyclo`. Do not import
+`Data.Complex` beside a backend: its names would clash with the exact ones.
+
+### Exact amplitudes
+
+The angles of `R` and `Phase` are rational multiples of π, so every amplitude
+of a circuit is a finite sum of phases with rational coefficients,
+Σ c·e^{iπq}. `QPP.Semantics.Exact` computes with these sums and never rounds.
+
+```haskell
+import QPP
+import QPP.Semantics.Exact        -- the only line that differs
+
+main :: IO ()
+main = do
+  let ψ = sqrt (1/5) .* ket [0] .+ sqrt (4/5) .* ket [1]
+  print (inner ψ (apply (measureProjection 1 0 1) ψ))     -- 4/5
+  print (evalOp (H ∘ X ∘ H) == evalOp Z)                  -- True
+  print (sqrt (1/2) :: ComplexT)                          -- 1/2*cisPi(1/4) - 1/2*cisPi(3/4)
+```
+
+Amplitudes are exact, and what is observed of them is a `Double`: `inner ψ ψ`
+is a `ComplexT`, and `realPart`, `magnitude` and `norm` are rounded, but only
+as the last step.
+
+The length of a state is a square root, and it need not be a sum of phases. A
+state `StateT s v` therefore stands for v/√s. `normalize` sets s to ⟨v|v⟩ and
+takes no root, so it is exact for every state, and so is every probability
+after a measurement.
+
+Three things differ from the other backends:
+
+- **`sqrt` takes rational numbers only**, and any other number is an error,
+  also one such as 2 + √2 whose root is a sum of phases. The sum or the inner
+  product of two states with different s needs such a root. States of one run
+  have the same s until the next measurement.
+- **`exp`, `sin`, `log` and `pi` are errors**, because their values are in
+  general not sums of phases. Write the phase e^{iπq} as `cisPi q`.
+- **A number has at most 4096 phases.** A larger one is an error. The number
+  of phases grows with the denominators of the angles: the angles 1/4 and 1/8
+  are cheap, and 1/1009 is not. An angle that was converted from a `Double`
+  has a very large denominator. Programs with such angles run, but dividing by
+  their amplitudes is an error, and so is `inner ψ ψ` after a measurement,
+  which divides by s. `norm ψ` is not.
 
 ### Quantinuum's machines and simulators
 
@@ -623,8 +680,8 @@ known for it, but are not implemented.
 ### Adding a backend
 
 A new backend defines the two types, implements `ket`, `evalOp`, `apply` and
-`measure1`, defines `applyOp` from them, and takes the two interpreters from
-`QPP.Semantics`:
+`measure1`, defines `applyOp` from them, re-exports its numbers, and takes the
+two interpreters from `QPP.Semantics`:
 
 ```haskell
 applyOp e = apply (evalOp e)
@@ -665,7 +722,7 @@ git clone git@github.com:diku-dk/QPP.git
 cd QPP
 cabal build lib:qpp          # the library
 cabal build all              # library, exercises, problem sheets, test suites
-cabal test all               # the fifteen test suites
+cabal test all               # the sixteen test suites
 cabal run NoCloning          # a worked exercise
 cabal run QubitsProblem      # a weekly problem sheet
 cabal repl lib:qpp           # the library in GHCi

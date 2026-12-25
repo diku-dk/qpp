@@ -67,13 +67,13 @@
 --   and `apply` of the semantics, return states with an empty profile.
 module QPP.MPS where
 
-import Data.Complex (Complex(..), cis, conjugate, magnitude, realPart)
 import qualified Data.Vector as V
 import Data.Vector ((!), Vector, (//))
 import qualified Data.Vector.Generic as G
 import Data.Bits (shiftL, testBit, (.|.))
 import Data.List (foldl')
 import QPP.Syntax
+import QPP.Complex
 import QPP.Util
 import QPP.Semantics hiding (tol)   -- this module's `tol` is the EvalCfg field
 import QPP.Semantics.Matrix (CMat, CVec)
@@ -209,10 +209,6 @@ profiled f = atRest . f . fresh
 -- | Multiply the state by a number.
 scale :: ComplexT -> MPS -> MPS
 scale c ψ = ψ { scalar = c * scalar ψ }
-
--- | The scalar e^{iπq} of `Phase q`.
-cisPi :: Rational -> ComplexT
-cisPi q = cis (piRadians q)
 
 -- | A 2×2 matrix U on a qubit. The two matrices of the qubit's site become
 --   A'ˢ = Σₜ Uₛₜ Aᵗ, and no other site changes. If U is unitary, a left- or
@@ -589,7 +585,7 @@ instance HasTensorProduct MPS where (⊗) a b = fst (tensorMPS a b)
 innerMPS :: HasCallStack => MPS -> MPS -> ComplexT
 innerMPS x0 y0
   | nSites x0 /= nSites y0 = error "innerMPS: arity mismatch"
-  | otherwise              = conjugate (scalar x) * scalar y * (e0 `atIndex` (0,0))
+  | otherwise              = adj (scalar x) * scalar y * (e0 `atIndex` (0,0))
   where
     (x, y) | log2phys x0 == log2phys y0 = (x0, y0)
            | otherwise                  = (inQubitOrder x0, inQubitOrder y0)
@@ -608,14 +604,14 @@ innerMPS x0 y0
 -- | States form a vector space. The class methods return no profile; call
 --   `addMPS` or `tensorMPS` where the statistics matter.
 instance HilbertSpace MPS where
-  type Realnum MPS = Double
-  type Scalar  MPS = ComplexT
+  type Scalar MPS = ComplexT
 
   (.*) c ψ = scale c ψ
   (.+) ψ φ = fst (addMPS ψ φ)
   (.-) ψ φ = fst (addMPS ψ (((-1):+0) .* φ))
 
   inner = innerMPS
+  norm ψ = sqrt (realPart (inner ψ ψ))
   normalize ψ = let
      nrm = norm ψ
     in

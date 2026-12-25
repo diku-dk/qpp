@@ -8,7 +8,6 @@
 --   `Bit`, the classical bit of `Initialize` and `Outcomes`, is defined in
 --   "QPP.Bit" and re-exported from here.
 module QPP.Syntax (module QPP.Syntax, module QPP.Bit) where
-import Data.Complex
 import Data.Bits(shiftL)
 import qualified Data.Set as S
 import QPP.Util(permInvert, permSupport)
@@ -110,20 +109,19 @@ instance Operator QOp
 -- Shared semantic support
 --------------------------------------------------------------------------------
 
-type RealT = Double  -- Can be replaced by e.g. exact fractions or constructive reals
-type ComplexT = Complex RealT
+type RealT = Double        -- what is observed: probabilities, norms, random numbers
 
 type Outcomes = [Bit]      -- head = most recent
 type RNG      = [RealT]    -- infinite stream in [0,1)
 
 {-| We define a HilbertSpace typeclass, which we will use for states.
     Tensor product, direct sum, adjoint, and composition are inherited from Operator.
+    The scalars are the complex numbers of the backend: rounded ones ("QPP.Complex")
+    or exact ones ("QPP.Cyclo").
  -}
 -- ANCHOR: hilbertspace-class
-class (Scalar v ~ Complex (Realnum v), Floating (Realnum v), HasTensorProduct v)
-    => HilbertSpace v where
-  type Realnum v
-  type Scalar  v
+class (Floating (Scalar v), HasTensorProduct v) => HilbertSpace v where
+  type Scalar v
 
   (.*)  :: Scalar v -> v -> v -- Scalar-vector multiplication
   (.+)  :: v -> v -> v        -- Vector-vector addition
@@ -131,9 +129,7 @@ class (Scalar v ~ Complex (Realnum v), Floating (Realnum v), HasTensorProduct v)
 
   inner     :: v -> v -> Scalar v -- Inner product
   normalize :: v -> v
-
-  norm  :: v -> Realnum v     -- Vector 2-norm
-  norm x = sqrt(realPart $ inner x x)
+  norm      :: v -> RealT         -- Vector 2-norm
 -- ANCHOR_END: hilbertspace-class
 
 infixr 8 .*

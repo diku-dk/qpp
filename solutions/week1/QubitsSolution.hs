@@ -3,8 +3,6 @@ module Main where
 import QPP
 import QPP.Semantics.MPS
 
-import Data.Complex
-
 {-| SOLUTIONS: Single qubits -- normalization, change of basis, and global
 phase invariance.
 
@@ -51,7 +49,7 @@ basisChange psi =
 
 -- | Multiply a state by an overall phase e^{i*alpha}.
 applyGlobalPhase :: Double -> StateT -> StateT
-applyGlobalPhase alpha psi = (exp (0 :+ alpha)) .* psi -- Filled in, using (.*) and a complex phase factor
+applyGlobalPhase alpha psi = cisPi (toRational (alpha / pi)) .* psi -- cisPi q is the phase e^{i*pi*q}
 
 
 main :: IO ()
@@ -70,7 +68,7 @@ main = do
     let (b0, b1) = basisChange psiB
     putStrLn $ "psiB in {|+>,|->} basis: b0 = " ++ show b0 ++ ", b1 = " ++ show b1
     --putStrLn $ "Check: |b0|^2 + |b1|^2 should equal 1 -- filled in a check here"
-    let lenB = conjugate b0 * b0 + conjugate b1 * b1
+    let lenB = adj b0 * b0 + adj b1 * b1   -- adj of a number is its complex conjugate
     putStrLn $ "Check: |b0|^2 + |b1|^2 = " ++ show lenB
 
     putStrLn "\n-- Exercise 4: global phase invariance --"

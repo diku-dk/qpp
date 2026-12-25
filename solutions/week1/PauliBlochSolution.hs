@@ -3,8 +3,6 @@ module Main where
 import QPP
 import QPP.Semantics.MPS
 
-import Data.Complex
-
 {-| Exercise: Pauli matrices and the Bloch sphere.
 
 This exercise accompanies the "Pauli Matrices and the Bloch Sphere"

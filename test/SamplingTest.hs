@@ -18,6 +18,7 @@
 module Main where
 
 import QPP
+import QPP.Complex
 import QPP.Util (fromBits)
 import qualified QPP.Semantics.Matrix      as MS
 import qualified QPP.Semantics.MPS         as MPS
@@ -26,7 +27,6 @@ import Programs.QFT (qft)
 
 import qualified Data.Vector as V
 import Data.List (foldl')
-import Data.Complex (Complex(..), magnitude)
 import qualified Numeric.LinearAlgebra as H
 
 import System.Random (mkStdGen, randoms)

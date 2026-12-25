@@ -3,9 +3,9 @@
 --   == The backend module convention
 --
 --   A semantics backend is a plain module — not a class instance. Every
---   complete backend module (@QPP.Semantics.Matrix@, @.Statevector@, @.MPS@;
---   @.Stabilizer@ is an exercise hole still to be filled) defines the same set
---   of names as free functions and types:
+--   complete backend module (@QPP.Semantics.Matrix@, @.Statevector@, @.MPS@,
+--   @.Exact@; @.Stabilizer@ is an exercise hole still to be filled) defines the
+--   same set of names as free functions and types:
 --
 --   [@StateT@]   the backend's state representation.
 --   [@OpT@]      the backend's operator representation (which may be a
@@ -25,11 +25,20 @@
 --   backend. This is why the "QPP" umbrella re-exports syntax, rewriting and
 --   pretty-printing but never a backend — the choice has to be explicit.
 --
---   The exact Matrix and Statevector backends use these entry-point signatures
---   too, with default resource limits and checked @WithLimits@ variants.
---   They retain unnormalized measurement branches and use squared-norm ratios
---   for later probabilities. Their scalar/linear-algebra API is separate from
---   the numerical HilbertSpace and Convertible interfaces described below.
+--   A backend also brings its own numbers. It re-exports the module that
+--   defines them, and swapping the backend swaps these names too:
+--
+--   [@ComplexT@]  the amplitudes, with @+ - * /@, literals, @sqrt@ and the
+--                 complex conjugate @adj@. It is the `Scalar` of @StateT@.
+--   [@cisPi@]     @:: Rational -> ComplexT@ — the phase e^{iπq}.
+--   [@:+@]        @:: RealT -> RealT -> ComplexT@ — a number by its real and
+--                 imaginary part, as an expression or as a pattern.
+--   [@realPart@, @imagPart@, @magnitude@] @:: ComplexT -> RealT@.
+--
+--   The numbers of @.Matrix@, @.Statevector@ and @.MPS@ are the rounded ones of
+--   "QPP.Complex". Those of @.Exact@ are the exact ones of "QPP.Cyclo".
+--   Amplitudes are then exact, and what is observed of them is a `RealT` in
+--   every backend. The parts that the pattern @a :+ b@ gives are rounded too.
 --
 --   `evalStep` and `evalProg` are the same fold over `Step`s for every
 --   backend, so they are defined once here as `evalStepWith`/`evalProgWith`
@@ -43,6 +52,7 @@
 module QPP.Semantics where
 
 import QPP.Syntax
+import QPP.Complex (ComplexT)
 import Data.Array(accumArray,elems)
 import Data.List (foldl')
 
@@ -59,23 +69,6 @@ import Data.List (foldl')
 --   its own `tol` field, defaulting to the same value.)
 tol :: RealT
 tol = 1e-12
-
-
---------------------------------------------------------------------------------
--- Angles
---------------------------------------------------------------------------------
-
--- | The angle πq in radians. Every backend converts its angles here, so that
---   they agree to the last bit: `Phase q` is the scalar `cis (piRadians q)`,
---   and `R a q` has the angle `piRadians (q / 2)`.
---
---   q is reduced modulo 2 as a `Rational` before the conversion. The product
---   of π with a large `Double` is rounded to the spacing of `Double` at that
---   size, so the unreduced angle of `Phase 87654321` is off by about 1e-8.
---   The remainder has the sign of q: a q in (−2, 2) is converted as it
---   stands.
-piRadians :: Rational -> RealT
-piRadians q = pi * fromRational (q - 2 * fromInteger (truncate (q / 2)))
 
 
 --------------------------------------------------------------------------------

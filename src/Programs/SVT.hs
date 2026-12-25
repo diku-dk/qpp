@@ -1,5 +1,6 @@
 module Programs.SVT where
 import QPP
+import QPP.Complex (ComplexT)
 import Programs.Qubitization
 
 import Data.Poly (VPoly)
