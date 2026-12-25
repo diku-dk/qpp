@@ -27,3 +27,5 @@ cabal.project.local~
 !.vscode/extensions.json
 **/*/.vscode/
 output/*
+# Emacs autosaves
+\#*\#
