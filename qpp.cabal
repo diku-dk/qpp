@@ -425,5 +425,5 @@ test-suite HurgTest
     directory,
     process
   main-is: HurgTest.hs
-  other-modules: Generators
+  other-modules: Generators, HurgApplications
 

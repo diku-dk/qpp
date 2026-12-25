@@ -39,6 +39,7 @@ import Test.Tasty.HUnit
 import Test.Tasty.QuickCheck
 
 import Generators
+import HurgApplications
 
 --------------------------------------------------------------------------------
 -- toTket
@@ -229,6 +230,18 @@ sameResults prog = counterexample (showProgram prog ++ "\n" ++ text) $
     register outcomes = [ reverse outcomes !! (M.fromList named M.! ("c[" ++ show i ++ "]"))
                         | i <- [0 .. length named - 1] ]
 
+-- | The program and its HUGR text give the answer of the theory.
+rightAnswer :: Application -> Property
+rightAnswer (Application _ prog expected) = sameResults prog .&&.
+    counterexample (show expected ++ "\n" ++ show actual) (conjoin
+      [ abs (M.findWithDefault 0 os expected - M.findWithDefault 0 os actual) < 1e-6
+      | os <- M.keys (expected `M.union` actual) ])
+  where actual = latest expected (probabilities (prog_qubits prog) prog)
+
+-- | Add up what has the same latest outcomes, as many as the answer has.
+latest :: Num a => M.Map Outcomes Double -> M.Map Outcomes a -> M.Map Outcomes a
+latest expected = M.mapKeysWith (+) (take (length (fst (M.findMin expected))))
+
 newtype RandomProgram = RandomProgram Program
 instance Show RandomProgram where show (RandomProgram p) = showProgram p
 instance Arbitrary RandomProgram where
@@ -256,7 +269,9 @@ gatesOf op = [ (g, ws) | QC.Gate g ws <- QC.circ_gates (toTket (QC.fromQOp op)) 
 fixedGates :: TestTree
 fixedGates = testGroup "Gates of fixed operators"
   [ testCase "a gate that Tket has stays as it is" $
-      gatesOf (C (C X)) @?= [(C (C X), [0,1,2])]
+      [ (name, gatesOf g) | (name, g) <- tketGates ] @?= [ (name, [(g, [0 .. op_qubits g - 1])]) | (name, g) <- tketGates ]
+  , testCase "the names of Tket's gates" $
+      [ fst <$> tketGate g | (_, g) <- tketGates ] @?= [ Just name | (name, _) <- tketGates ]
   , testCase "a phase gate is a rotation and a global phase" $
       gatesOf (C (Phase (1/4))) @?= [(Phase (1/8), []), (R Z (1/4), [0])]
   , testCase "a controlled phase takes one two-qubit gate" $
@@ -279,9 +294,17 @@ turned op = [Unitary (turns X), Unitary op, Unitary (turns Y), Measure [0 .. n-1
   where n       = op_qubits op
         turns a = foldr (⊗) One [ R a (1/3 + fromIntegral j / 7) | j <- [1 .. n] ]
 
+-- | The gates of `tketGate`, by name.
+tketGates :: [(String, QOp)]
+tketGates =
+  [ ("X", X), ("Y", Y), ("Z", Z), ("H", H), ("V", SX), ("T", R Z (1/4)), ("S", R Z (1/2)), ("Sdg", R Z (-1/2))
+  , ("Tdg", R Z (-1/4)), ("Rx", R X (1/3)), ("Ry", R Y (1/3)), ("Rz", R Z (1/3)), ("CX", C X), ("CY", C Y)
+  , ("CZ", C Z), ("CRz", C (R Z (1/3))), ("Toffoli", C (C X)) ]
+
 examples :: [(String, Program)]
 examples =
   [ ("Bell pair", bell)
+  , ("each gate of Tket", concat [ init (turned (g @> (3 - op_qubits g))) | (_, g) <- tketGates ] ++ [Measure [0 .. 2]])
   , ("teleportation", Unitary (R Y (1/3) ⊗ (C X ∘ (H ⊗ I))) : teleport 3 0 1 2
                       ++ [Unitary (Id 2 ⊗ R Y (1/5)), Measure [2]])
   , ("preparation after a measurement", [Unitary H, Measure [0], Initialize [0] [1], Measure [0]])
@@ -349,30 +372,36 @@ malformed = testGroup "Programs that are not well-formed"
 -- Quantinuum's simulator
 --------------------------------------------------------------------------------
 
--- | Of 2000 shots, each outcome occurs about as often as its probability says:
---   within five standard deviations, and five shots for the rare ones. An
---   outcome of probability zero never occurs.
-simulated :: FilePath -> Program -> Property
-simulated python prog = counterexample (showProgram prog) $ ioProperty $ do
+-- | Each outcome occurs about as often as the answer says: within five standard
+--   deviations, and five shots for the rare ones. An outcome of probability
+--   zero never occurs.
+simulated :: FilePath -> String -> Int -> Application -> Property
+simulated python name shots (Application _ prog expected) = counterexample (showProgram prog) $ ioProperty $ do
   directory <- getTemporaryDirectory
   (path, file) <- openTempFile directory "program.hugr"
   hPutStr file (showHugr prog) >> hClose file
-  output <- readProcess python ["test/hurg.py", path, show shots] "" `finally` removeFile path
-  let expected = probabilities (prog_qubits prog) prog
-      counts   = M.fromList [ (map (\c -> if c == '1' then 1 else 0) bits, read count)
-                            | count : more <- map words (lines output), let bits = concat more ] :: M.Map Outcomes Int
+  output <- readProcess python ["test/hurg.py", path, show shots, name] "" `finally` removeFile path
+  let counts = latest expected $ M.fromList
+        [ (map (\c -> if c == '1' then 1 else 0) bits, read count) | count : more <- map words (lines output), let bits = concat more ]
       close os p = let mean = p * fromIntegral shots
                    in abs (fromIntegral (M.findWithDefault 0 os counts) - mean) <= 5 * sqrt mean + 5
   pure $ counterexample (show expected ++ "\n" ++ show counts) $
-    M.keysSet counts `S.isSubsetOf` M.keysSet expected .&&. sum counts == shots
+    M.keysSet counts `S.isSubsetOf` M.keysSet (M.filter (> 1e-9) expected) .&&. sum counts == shots
       .&&. conjoin [ close os p | (os, p) <- M.toList expected ]
-  where shots = 2000 :: Int
+
+-- | The simulator gives the results of `evalProg`, for all measurements.
+simulatedAsQPP :: FilePath -> Program -> Property
+simulatedAsQPP python prog =
+  simulated python "Quest" 2000 (Application "" prog (probabilities (prog_qubits prog) prog))
 
 simulator :: FilePath -> TestTree
 simulator python = localOption (QuickCheckTests 25) $ testGroup "Quantinuum's simulator" $
-  [ testProperty "random programs" $ \(RandomProgram prog) -> simulated python prog
-  , testProperty "many controls and other axes" $ \(Hard op) -> op_qubits op > 0 ==> simulated python (turned op) ]
-  ++ [ testProperty name $ once (simulated python prog) | (name, prog) <- examples ]
+  [ testProperty "random programs" $ \(RandomProgram prog) -> simulatedAsQPP python prog
+  , testProperty "many controls and other axes" $ \(Hard op) -> op_qubits op > 0 ==> simulatedAsQPP python (turned op) ]
+  ++ [ testProperty name $ once (simulatedAsQPP python prog) | (name, prog) <- examples ]
+  ++ [ testGroup "applications" [ testProperty (title a) $ once (simulated python "Quest" 2000 a) | a <- applications ]
+     , testGroup "large" [ testProperty (title a) $ once (simulated python "Quest" 100 a) | a <- large ]
+     , testGroup "large Clifford circuits" [ testProperty (title a) $ once (simulated python "Stim" 2000 a) | a <- largeClifford ] ]
 
 main :: IO ()
 main = lookupEnv "HUGR_PYTHON" >>= \python ->
@@ -386,5 +415,6 @@ main = lookupEnv "HUGR_PYTHON" >>= \python ->
   , fixedGates
   , testProperty "showHugr has the results of evalProg" $ \(RandomProgram prog) -> sameResults prog
   , fixedPrograms
+  , testGroup "Applications" [ testProperty (title a) $ once (rightAnswer a) | a <- applications ]
   , malformed
   ] ++ map simulator (toList python)
