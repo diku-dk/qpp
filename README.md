@@ -570,6 +570,58 @@ A program imports `QPP` and exactly one backend. `QPP` re-exports the syntax,
 rewriting and pretty-printing layers but no backend, so the choice of backend
 is always visible in the import list.
 
+### Quantinuum's machines and simulators
+
+`QPP.Hurg` writes a program for Quantinuum's compiler Tket, in the text format
+of its program representation HUGR:
+
+```haskell
+import QPP
+import QPP.Hurg
+
+main :: IO ()
+main = writeFile "bell.hugr" $ showHugr [Unitary (C X ∘ (H ⊗ I)), Measure [0,1]]
+```
+
+The Python package `selene-sim` simulates the file:
+
+```python
+from selene_sim import Quest, build
+
+for shot in build(open("bell.hugr", "rb").read()).run_shots(Quest(), n_qubits=2, n_shots=5):
+    print(dict(shot))          # {'c[1]': 0, 'c[0]': 0} or {'c[1]': 1, 'c[0]': 1}
+```
+
+`python test/hurg.py bell.hugr 1000` does this for 1000 shots, counts the
+results, and allocates as many qubits as the program needs.
+
+The written program does what `evalProg` does from the state |0…0⟩. The result
+`c[i]` is `outcomes !! i`, so the register `c`, read from left to right, is the
+list of outcomes. A program without a `Measure` has no results. Global phases
+are left out, and `Permute` takes no gate, because the wires exchange their
+qubits. A program that `typeCheck` rejects is an error.
+
+`toTket :: QCirc -> QCirc` does the part of the translation that concerns
+operators. It simplifies a circuit and rewrites it to gates that Tket has. The
+result equals the old circuit, global phase included, and can be evaluated and
+drawn like any other. It may have more wires: ancillas, which hold |0⟩ before
+and after each of the old gates.
+
+| Operator | Becomes |
+|---|---|
+| `C (C (Phase θ))`, `R (Z ⊗ Z) θ` | one `CRz` and one-qubit rotations |
+| `X` under k ≥ 3 controls | 2k-3 Toffoli gates and k-2 ancillas |
+| `R a θ` for a tensor product `a` of `I`, `X`, `Y`, `Z`, `H` | a rotation about Z between two changes of basis |
+| `R a θ` for another Hermitian `a` | `C a`, a rotation, and `C a` again, on one ancilla |
+| a diagonal operator on n wires | at most 2ⁿ-1 rotations about Z, some of them controlled, between `CX` gates |
+| `a ⊕ b`, not diagonal | `a` and `b`, each under a control |
+
+By the last rule, a tree of direct sums with 2ⁿ different rotations as its
+leaves becomes 2ⁿ rotations under n controls. Circuits with fewer gates are
+known for it, but are not implemented.
+
+### Adding a backend
+
 A new backend defines the two types, implements `ket`, `evalOp`, `apply` and
 `measure1`, defines `applyOp` from them, and takes the two interpreters from
 `QPP.Semantics`:
@@ -613,7 +665,7 @@ git clone git@github.com:diku-dk/QPP.git
 cd QPP
 cabal build lib:qpp          # the library
 cabal build all              # library, exercises, problem sheets, test suites
-cabal test all               # the thirteen test suites
+cabal test all               # the fifteen test suites
 cabal run NoCloning          # a worked exercise
 cabal run QubitsProblem      # a weekly problem sheet
 cabal repl lib:qpp           # the library in GHCi

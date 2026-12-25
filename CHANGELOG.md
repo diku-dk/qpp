@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Programs for Quantinuum's machines and simulators
+
+The new module `QPP.Hurg` writes a `Program` in the text format of HUGR, which
+Quantinuum's compiler Tket and simulator Selene read. `showHugr` gives the
+text. `toTket` rewrites a `QCirc` to the gates of Tket, with ancillas where
+they are needed. The README section "Quantinuum's machines and simulators" has
+an example and the rules of the translation.
+
 ### The site matrices of a matrix product state are applied from right to left
 
 The amplitude of the bit string b₀…bₙ₋₁ is now the matrix product
