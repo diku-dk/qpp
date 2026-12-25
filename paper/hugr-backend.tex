@@ -173,9 +173,9 @@ rotation about $Z\otimes Z$.}
 
 \code{toTket} first applies \code{QC.simplify}, which flattens the operator to a
 list of elementary gates on explicit wires, moves permutations to the end, and
-fuses neighboring gates. It then rewrites each remaining gate. Some rewrites use
-an \emph{ancilla}, an additional wire that holds $\ket0$ before and after the
-gate.
+fuses neighboring gates. It then removes controls that are not needed, and
+rewrites each remaining gate. Some rewrites use an \emph{ancilla}, an additional
+wire that holds $\ket0$ before and after the gate.
 
 \begin{proposition}
 Let $c$ be a well-typed circuit on $n$ wires, and let $c'$ be \code{toTket c}, on
@@ -187,10 +187,27 @@ permutations, and global phases, and for every state $\ket\psi$ of $n$ qubits
 \]
 \end{proposition}
 
-The equation includes the global phase. It holds for a circuit if it holds for
-each gate, and for each gate it follows from the rules below. Most of them have
+The equation includes the global phase. The first rule below keeps the operator
+of the whole circuit. After it, the equation holds for a circuit if it holds for
+each gate, and for each gate it follows from the other rules. Most of them have
 the form $v^\dagger g\,v$: change to a basis where the gate is simple, apply it,
 and change back. In the code this is written \code{g \textasciigrave within\textasciigrave{} v}.
+
+\topic{Controlled conjugation.}
+A control on $v^\dagger g\,v$ is needed on $g$ only:
+\begin{equation}
+  \ctl1{v^\dagger g\,v}=v^\dagger\,\ctl1g\,v,
+  \label{eq:conjugation}
+\end{equation}
+because $v^\dagger v=I$ when the control is 0. An adder has this form, with a
+Fourier transform as $v$. \code{QC.simplify} has turned the left-hand side into a
+list of gates that all have the control, so the rule is applied to pairs in the
+list: a gate, and the first later one that undoes it. Both lose a control $c$ if
+every gate between them either has the control $c$ too, or satisfies two
+conditions. It does not change $c$: it does not act on $c$, or it is diagonal. And
+it commutes with the pair: it shares no wire with them except $c$, or all three
+are diagonal. When $c$ is 0, the pair then cancels. The pairs are treated from the
+outermost inwards, so a Fourier transform loses its control gate by gate.
 
 \topic{Controlled phases.}
 A phase on $k\ge1$ controls has no target. The last control takes that role:
@@ -399,7 +416,8 @@ Question & Method\\
 \midrule
 Does \code{toTket} keep the operator? &
 Apply both circuits to every basis state, with ancillas in $\ket0$. Random
-operators, operators with many controls or unusual axes, Fourier transforms.\\
+operators, operators with many controls or unusual axes, Fourier transforms,
+circuits in which later gates undo earlier ones.\\
 \addlinespace
 Does the text do what the program does? &
 Read the text back with a small interpreter, and compare the exact probabilities
@@ -411,7 +429,7 @@ probabilities. Each count must be within about five standard deviations, and an
 outcome of probability zero must never occur.\\
 \bottomrule
 \end{tabularx}
-\caption{The three comparisons in \code{test/HurgTest.hs}: 57 tests that need
+\caption{The three comparisons in \code{test/HurgTest.hs}: 60 tests that need
 only Haskell, and 46 that use the simulator. All pass.}
 \label{tab:tests}
 \end{table}
@@ -426,20 +444,22 @@ that gate. The name was right, and a new test now runs every gate of
 Table~\ref{tab:gates}.
 
 \topic{Can the tests fail?}
-Table~\ref{tab:mistakes} lists seven mistakes that were planted in the module, one
+Table~\ref{tab:mistakes} lists nine mistakes that were planted in the module, one
 at a time. The tests that need only Haskell catch each of them.
 
 \begin{table}[!ht]
 \centering\small
 \begin{tabular}{@{}lr@{}}
 \toprule
-Planted mistake & Failing tests of 57\\
+Planted mistake & Failing tests of 60\\
 \midrule
 Results are numbered in the wrong order & 37\\
 A measured qubit is always given up & at least 15\\
 The angle of \code{CRz} is halved & 13\\
-The phase in equation~\eqref{eq:phase} is dropped & 11\\
+The phase in equation~\eqref{eq:phase} is dropped & 12\\
 \code{Permute} is ignored & 9\\
+A pair loses a control that a gate between them changes & 7\\
+A pair loses a control although a gate between them does not commute & 7\\
 The order edge between freeing and allocating is missing & 3\\
 \code{Sdg} is written as \code{S} & 2\\
 \midrule
@@ -447,7 +467,8 @@ None & 0\\
 \bottomrule
 \end{tabular}
 \caption{Deliberate mistakes in \code{QPP.Hurg}. With the second, some tests run
-out of time, so its count is a lower bound.}
+out of time, so its count is a lower bound. The random cases differ from run to
+run, and a count can change by one or two.}
 \label{tab:mistakes}
 \end{table}
 
@@ -471,11 +492,11 @@ Program & Qubits & 2-qubit gates & Result\\
 Fourier transform on 10 qubits, then its inverse & 10 & 90 & the input\\
 Phase $201/2^8$, estimated with 8 bits & 9 & 36 & 201\\
 Phase $1/3$, estimated with 4 bits & 5 & 10 & Figure~\ref{fig:phase}\\
-Order of 7 modulo 15 & 7 & 178 & multiples of $1/4$\\
+Order of 7 modulo 15 & 7 & 154 & multiples of $1/4$\\
 \addlinespace
 $45+27$ in registers of 6 qubits & 12 & 51 & $72\bmod64=8$\\
 $x+a\bmod8$, for all $x<8$ and $a<4$ at once & 8 & 14 & only correct sums\\
-$5x\bmod16$, for all $x<8$ at once & 8 & 513 & only correct multiples\\
+$5x\bmod16$, for all $x<8$ at once & 7 & 21 & only correct multiples\\
 \addlinespace
 Bell pair over a chain of 4 links & 8 & 13 & all three correlations\\
 Bell pair over a chain of 49 links & 98 & 193 & all three correlations\\
@@ -602,7 +623,7 @@ teleported qubits.
 
 Table~\ref{tab:costs} gives the size of some translated operators. The Fourier
 transform and the adder need no ancillas, and one native two-qubit gate for each
-controlled phase. Translating the Fourier transform on 48 qubits takes well under a
+controlled phase. Translating the Fourier transform on 48 qubits takes less than a
 second.
 
 \begin{table}[!ht]
@@ -619,29 +640,28 @@ Operator & Ancillas & One-qubit & Two-qubit & Toffoli\\
 Dense diagonal on 10 wires & 0 & 475 & 1474 & 0\\
 Different rotations, chosen by 7 wires & 6 & 506 & 127 & 1524\\
 \addlinespace
-$y\mapsto y+5x$, each adder controlled as a whole & 1 & 93 & 93 & 84\\
-$y\mapsto y+5x$, only the phases controlled & 0 & 29 & 21 & 0\\
+$y\mapsto y+5x$, as three controlled adders & 0 & 29 & 21 & 0\\
+\quad without equation~\eqref{eq:conjugation} & 1 & 93 & 93 & 84\\
 \bottomrule
 \end{tabular}
 \caption{Gates of translated operators. The last two rows are the same operator on
-$3+4$ wires.}
+$3+4$ wires, with 21 and 513 native two-qubit gates.}
 \label{tab:costs}
 \end{table}
 
-Three cases use more gates than they have to:
+Two cases use more gates than they have to:
 
 \begin{itemize}
-\item \emph{Controlled conjugation.} An adder is $v^\dagger g\,v$, where $v$ is a
-  Fourier transform. A control on the whole is a control on $g$ alone, since
-  $\ctl1{v^\dagger g\,v}=v^\dagger\,\ctl1g\,v$. The translation does not use this,
-  and controls each gate of $v$ as well. For the multiplication by 5 in
-  Table~\ref{tab:costs}, the difference is 513 or 21 native two-qubit gates.
-  Until \code{toTket} applies the rule, the program should.
 \item \emph{Selected rotations.} A direct sum of $2^k$ rotations of one qubit about
   the same axis, by different angles, becomes $2^k$ rotations under $k$ controls. Known circuits need $2^k$ \code{CX} gates and
   no Toffoli gate \cite{shende}.
 \item \emph{Dense diagonals.} The translation needs 1474 two-qubit gates for one on
   10 wires. Known circuits need at most $2^{10}-2=1022$ \cite{bullock}.
+  \code{QC.simplify} can also make such an operator from a few phases. In
+  \code{C (addRegister 4 4)} it fuses ten phases on three wires each to one diagonal
+  operator on nine wires, and the result has 515 two-qubit gates. With the ten
+  phases kept apart, it would have 22 and 20 Toffoli gates, or 122 native two-qubit
+  gates.
 \end{itemize}
 
 Two limits concern the evidence and not the translation. The simulator was run

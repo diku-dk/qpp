@@ -30,11 +30,12 @@ module QPP.Hurg (showHugr, toTket, tketGate) where
 import Control.Monad (when, zipWithM_)
 import Control.Monad.RWS.Strict (RWS, evalRWS, gets, modify, state, tell)
 import Data.Foldable (for_, toList)
+import Data.List (sort)
 import qualified Data.Map.Strict as M
-import Data.Maybe (isJust)
+import Data.Maybe (isJust, mapMaybe)
 import qualified Data.Set as S
 import QPP.QCirc.FromQOp (fromQOp)
-import QPP.QCirc.Rewrite (diagonalPhases, simplify)
+import QPP.QCirc.Rewrite (diagonal, diagonalPhases, fuse, simplify)
 import QPP.QCirc.Syntax
 import QPP.Syntax
 import QPP.TypeCheck (typeCheck)
@@ -78,7 +79,36 @@ toTket (QCirc n gs) = QCirc (maximum (n : map (+ 1) (concatMap gateWires gs'))) 
 
 -- | Simplify a circuit on the wires below @anc@, and `lower` its gates.
 lowerAll :: Wire -> [Gate] -> [Gate]
-lowerAll anc gs = concatMap (lower anc) (circ_gates (simplify (QCirc anc gs)))
+lowerAll anc = concatMap (lower anc) . simplified . dropControls . simplified
+  where simplified = circ_gates . simplify . QCirc anc
+
+-- | The rule C (v† ∘ g ∘ v) = v† ∘ C g ∘ v, in a list of gates: a gate and a
+--   later one that undoes it do not need a control that everything between them
+--   has.
+dropControls :: [Gate] -> [Gate]
+dropControls []             = []
+dropControls (gate : later) = case mapMaybe (\c -> dropControl c gate later) (controls gate) of
+  (gate', later') : _ -> dropControls (gate' : later')
+  []                  -> gate : dropControls later
+
+-- | Drop the control c from a gate and from the first later one that undoes it.
+--   When c is 0, the two then act, and have to cancel. So a gate between them
+--   blocks this if it can change c, or if it acts when c is 0 and may not commute
+--   with them. Gates commute if they share no wire or are both diagonal.
+dropControl :: Wire -> Gate -> [Gate] -> Maybe (Gate, [Gate])
+dropControl c gate@(Gate v vs) later = case break (\g -> undoes g || blocks g) later of
+  (between, undo : after) | undoes undo -> Just (uncontrol gate, between ++ uncontrol undo : after)
+  _                                     -> Nothing
+  where
+    undoes g = c `elem` controls g && sort (gateWires g) == sort vs && null (circ_gates (fuse (QCirc 0 [gate, g])))
+    blocks g@(Gate op ws) = c `notElem` controls g && (changes || collides)
+      where changes  = c `elem` ws && not (diagonal op)
+            collides = any (`elem` vs) (filter (/= c) ws) && not (diagonal op && diagonal v)
+    uncontrol (Gate g ws) = let (k, op) = peelControls g in Gate (controlled (k-1) op) (filter (/= c) ws)
+
+-- | The wires that control a gate. A phase is controlled by all of its wires.
+controls :: Gate -> [Wire]
+controls (Gate g ws) = take (fst (peelControls g)) ws
 
 -- | A gate of a simplified circuit as gates of Tket. The wires from @anc@ on
 --   hold |0⟩ before and after it.

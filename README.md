@@ -675,6 +675,7 @@ and after each of the old gates.
 
 | Operator | Becomes |
 |---|---|
+| `C (v† ∘ g ∘ v)` | `v† ∘ C g ∘ v` |
 | `C (C (Phase θ))`, `R (Z ⊗ Z) θ` | one `CRz` and one-qubit rotations |
 | `X` under k ≥ 3 controls | 2k-3 Toffoli gates and k-2 ancillas |
 | `R a θ` for a tensor product `a` of `I`, `X`, `Y`, `Z`, `H` | a rotation about Z between two changes of basis |

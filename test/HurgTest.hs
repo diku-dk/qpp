@@ -19,7 +19,7 @@ import qualified QPP.QCirc as QC
 import qualified QPP.Semantics.Statevector as SV
 import QPP.Semantics.Matrix (CMat)
 import Programs.QFT (qft)
-import Programs.QuantumAdder (addRegister)
+import Programs.QuantumAdder (addConstant, addRegister, phaseAdd)
 import Programs.RepeaterProtocol (repeater, teleport)
 
 import Control.Exception (ErrorCall, evaluate, finally, try)
@@ -47,12 +47,12 @@ import HurgApplications
 
 -- | From ancillas in |0⟩, the new circuit applies the old operator, with its
 --   global phase, and leaves the ancillas in |0⟩.
-sameOperator :: QOp -> Property
-sameOperator op = counterexample (QC.showQCirc new) $
-    SV.applyOp (QC.toQOp new) (withAncillas (identCMat (2 ^ n))) ~~ withAncillas (SV.applyOp op (identCMat (2 ^ n)))
+sameOperator :: QC.QCirc -> Property
+sameOperator old = counterexample (QC.showQCirc new) $
+    SV.applyOp (QC.toQOp new) (withAncillas (identCMat (2 ^ n))) ~~ withAncillas (SV.applyOp (QC.toQOp old) (identCMat (2 ^ n)))
   where
-    new = toTket (QC.fromQOp op)
-    n   = op_qubits op
+    new = toTket old
+    n   = QC.circ_qubits old
     withAncillas m = m `kronecker` SV.ket (replicate (QC.circ_qubits new - n) 0) :: CMat
 
 onlyTket :: QOp -> Property
@@ -84,6 +84,28 @@ instance Arbitrary Hard where
         [ choose (1, 4) >>= genPauli
         , elements [ H, H ⊗ X, Z ⊗ H ⊗ Y, Permute [1,0], Permute [1,0] ⊗ X, C X, C Z, X ⊕ Z, Phase 1 ⊗ Y
                    , Adjoint SX ∘ (Z ∘ SX), Id 1, R Y 1 ∘ Phase (1/2) ⊗ I ] ]
+
+-- | A circuit in which gates are undone by later ones, so that the two may lose a
+--   control. Between them are more such pairs, and gates that may prevent it.
+newtype Undone = Undone QC.QCirc
+instance Show Undone where show (Undone circuit) = QC.showQCirc circuit
+instance Arbitrary Undone where
+  arbitrary = do
+    n <- choose (2, 4)
+    Undone . QC.QCirc n <$> gates n (4 :: Int)
+    where
+      gates n pairs = if pairs == 0 then few n else do
+        gate@(QC.Gate g ws) <- gateOn n
+        (front, middle, back) <- (,,) <$> few n <*> few n <*> few n
+        inside <- gates n (pairs - 1)
+        pure (front ++ [gate] ++ middle ++ inside ++ [QC.Gate (dagger g) ws] ++ back)
+      few n = frequency [ (3, pure []), (1, pure <$> gateOn n) ]
+      gateOn n = do
+        g  <- elements ([ X, Z, H, SX, R Y (1/3), Phase (1/4), Phase 1 ] ++ [ Permute [1,0] | n > 2 ])
+        k  <- choose (if g == X then 0 else 1, n - op_qubits g)
+        ws <- frequency [ (3, (0 :) <$> shuffle [1 .. n-1]), (1, shuffle [0 .. n-1]) ]
+        pure (QC.Gate (iterate C g !! k) (take (k + op_qubits g) ws))
+  shrink (Undone (QC.QCirc n gs)) = [ Undone (QC.QCirc n (take i gs ++ drop (i+1) gs)) | i <- [0 .. length gs - 1] ]
 
 --------------------------------------------------------------------------------
 -- Reading HUGR
@@ -280,6 +302,10 @@ fixedGates = testGroup "Gates of fixed operators"
       gatesOf (R (Z ⊗ Z) (1/3)) @?= [(C (R Z (-2/3)), [0,1]), (R Z (1/3), [1])]
   , testCase "a controlled swap" $
       gatesOf (C (Permute [1,0])) @?= [(C X, [2,1]), (C (C X), [0,1,2]), (C X, [2,1])]
+  , testCase "a control on an adder is a control on its phases" $
+      gatesOf (C (addConstant 4 5)) @?= gatesOf ((1 <@ adj (qft 4)) ∘ C (phaseAdd [1 .. 4] 5) ∘ (1 <@ qft 4))
+  , testCase "a control stays if a gate in between acts without it" $
+      gatesOf (C X ∘ (I ⊗ H) ∘ C X) @?= [(C X, [0,1]), (H, [1]), (C X, [0,1])]
   , testCase "controls take 2k-3 Toffoli gates and k-2 ancillas" $
       [ (length (gatesOf op), QC.circ_qubits (toTket (QC.fromQOp op)) - op_qubits op)
       | k <- [2 .. 6], let op = iterate C X !! k ] @?= [ (2*k-3, k-2) | k <- [2 .. 6] ]
@@ -407,9 +433,10 @@ main :: IO ()
 main = lookupEnv "HUGR_PYTHON" >>= \python ->
   defaultMain $ localOption (QuickCheckMaxSize 5) $ testGroup "HUGR backend" $
   [ testGroup "toTket"
-      [ testProperty "the same operator" $ \(RandomQOp _ op) -> sameOperator op
-      , testProperty "the same operator, many controls and other axes" $ \(Hard op) -> sameOperator op
-      , testProperty "the same operator, Fourier transform" $ \(QFTSize n) -> sameOperator (qft n)
+      [ testProperty "the same operator" $ \(RandomQOp _ op) -> sameOperator (QC.fromQOp op)
+      , testProperty "the same operator, many controls and other axes" $ \(Hard op) -> sameOperator (QC.fromQOp op)
+      , testProperty "the same operator, Fourier transform" $ \(QFTSize n) -> sameOperator (QC.fromQOp (qft n))
+      , testProperty "the same operator, gates that are undone later" $ \(Undone circuit) -> sameOperator circuit
       , testProperty "only gates of Tket" $ \(RandomQOp _ op) (Hard op') -> onlyTket op .&&. onlyTket op'
       ]
   , fixedGates
