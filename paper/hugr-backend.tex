@@ -1,0 +1,700 @@
+% Build from the repository root:
+% latexmk -pdf -interaction=nonstopmode -halt-on-error \
+%   -outdir=tmp/pdfs/hugr-backend paper/hugr-backend.tex
+\documentclass[11pt,a4paper]{article}
+\usepackage[hmargin=23mm,vmargin=22mm,headheight=14pt,headsep=7mm,footskip=11mm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amsthm}
+\IfFileExists{newtxtext.sty}{\usepackage{newtxtext,newtxmath}}
+  {\usepackage{amssymb,stmaryrd,mathptmx,tgtermes}\renewcommand{\ttdefault}{lmtt}}
+\usepackage{microtype}
+\usepackage{booktabs,tabularx,array}
+\usepackage{enumitem,needspace,etoolbox}
+\usepackage{xcolor,listings,fancyhdr}
+\usepackage{tikz,pgfplots,quantikz}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage{hyperref}
+\usetikzlibrary{positioning,arrows.meta}
+\pgfplotsset{compat=1.17}
+\definecolor{ink}{HTML}{173A54}
+\definecolor{codebg}{HTML}{F3F5F7}
+\definecolor{accent}{HTML}{C2571A}
+\hypersetup{colorlinks=true,linkcolor=ink,citecolor=ink,urlcolor=ink,
+  pdftitle={Running QPP on Quantinuum's Machines},
+  pdfsubject={The HUGR backend: translation, correctness, and tests}}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small Running QPP on Quantinuum's machines}
+\fancyhead[R]{\small QPP / HQP}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0.3pt}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{4pt plus 1pt}
+\setlength{\emergencystretch}{2em}
+\setlist{nosep,leftmargin=1.5em}
+\lstset{language=Haskell,basicstyle=\small\ttfamily,
+  backgroundcolor=\color{codebg},frame=single,rulecolor=\color{black!15},
+  framerule=0.3pt,framesep=5pt,columns=fullflexible,
+  keepspaces=true,showstringspaces=false,breaklines=true,
+  aboveskip=7pt,belowskip=7pt,
+  literate={∘}{{$\circ$}}1 {⊗}{{$\otimes$}}1}
+\BeforeBeginEnvironment{lstlisting}{\par\noindent\begin{minipage}{\linewidth}}
+\AfterEndEnvironment{lstlisting}{\end{minipage}\par}
+\AddToHook{cmd/section/before}{\Needspace{8\baselineskip}}
+\newcommand{\sem}[1]{\llbracket #1\rrbracket}
+\DeclareRobustCommand{\code}[1]{{\frenchspacing\texttt{#1}}}
+\newcommand{\topic}[1]{\par\addvspace{5pt}\textbf{#1}\enspace}
+\newcommand{\rot}[2]{R_{#1}(#2)}
+\newcommand{\ph}[1]{P(#1)}
+\newcommand{\ctl}[2]{\Lambda^{#1}(#2)}
+\newtheorem{proposition}{Proposition}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+
+\begin{document}
+\begin{center}
+{\LARGE\bfseries Running QPP on Quantinuum's Machines}\\[8pt]
+{\large The HUGR backend: translation, correctness, and tests}\\[7pt]
+{\small QPP / HQP \quad$\cdot$\quad 25 December 2026}
+\end{center}
+
+\begin{abstract}
+\noindent The module \code{QPP.Hurg} writes a QPP program in the text format
+of HUGR, the representation that Quantinuum's compiler Tket reads. The
+program can then be compiled for their machines and run in their simulator.
+This note describes the two halves of the translation: rewriting operators to
+the gates that Tket has, and writing a program as a dataflow graph. It then
+reports how the result was tested, and applies it to phase estimation, order
+finding, arithmetic, entanglement over a chain of repeaters, and
+teleportation. All results agree with the theory, for programs of up to 98
+qubits. The simulations are free of noise, and no program has run on hardware
+yet.
+\end{abstract}
+
+\section{From a program to its results}
+
+A QPP program is a list of steps: unitary operators, measurements, and
+preparations of qubits in classical states. This one makes a Bell pair and
+measures it:
+
+\begin{lstlisting}
+import QPP
+import QPP.Hurg
+
+main = writeFile "bell.hugr" $ showHugr [Unitary (C X ∘ (H ⊗ I)), Measure [0,1]]
+\end{lstlisting}
+
+The script \code{test/hurg.py} checks the file with Quantinuum's compiler, for
+both of their machines Helios and Sol, and runs it in their simulator Selene.
+Each line of its output is a count and the outcomes that occurred that often:
+
+\begin{lstlisting}[language={}]
+$ python test/hurg.py bell.hugr 2000
+1006 00
+994 11
+\end{lstlisting}
+
+The file does what \code{evalProg} does from the state $\ket{0\dots0}$, by
+these conventions:
+
+\begin{itemize}
+\item \emph{Results.} The result \code{c[i]} is \code{outcomes !! i}. QPP lists
+  the latest outcome first, so \code{c[0]} is the last measurement. Outcomes of
+  a single \code{Measure} appear in the order of its qubits.
+\item \emph{Phases.} A global phase cannot be observed and is left out. A phase
+  under a control is relative, and is kept.
+\item \emph{Permutations.} \code{Permute} takes no gate. The wires exchange the
+  qubits that they hold.
+\item \emph{Qubits.} The file states how many qubits are enough, which is one
+  for each wire that is used, ancillas included.
+\item \emph{Errors.} A program that \code{typeCheck} rejects is an error,
+  including a rotation whose axis it cannot prove Hermitian.
+\end{itemize}
+
+Figure~\ref{fig:pipeline} shows the translation. Its first half, \code{toTket},
+returns an ordinary QPP circuit. That circuit can be evaluated, printed and
+drawn, which is what makes the translation of operators testable without any of
+Quantinuum's tools.
+
+\begin{figure}[!ht]
+\centering
+\begin{tikzpicture}[x=1mm,y=1mm,font=\small,
+  box/.style={draw=ink,fill=codebg,rounded corners=1.5pt,minimum height=8mm,inner xsep=2.5mm,align=center},
+  arr/.style={-{Stealth[length=2.2mm]},draw=ink},
+  lab/.style={font=\footnotesize\ttfamily,above=0.3mm}]
+\node[box] (prog) at (0,0) {Program};
+\node[box] (acts) at (40,0) {list of\\actions};
+\node[box] (graph) at (74,0) {dataflow\\graph};
+\node[box] (text) at (106,0) {HUGR\\text};
+\node[box] (tools) at (130,0) {Tket,\\Selene};
+\node[box] (qop) at (0,-15) {operator\\\code{QOp}};
+\node[box] (circ) at (40,-15) {circuit\\\code{QCirc}};
+\node[box] (tket) at (86,-15) {circuit of Tket's gates\\\code{QCirc}};
+\draw[arr] (prog) -- node[lab]{programActions} (acts);
+\draw[arr] (acts) -- node[lab]{perform} (graph);
+\draw[arr] (graph) -- node[lab]{showNode} (text);
+\draw[arr] (text) -- (tools);
+\draw[arr] (prog) -- node[right,font=\footnotesize]{each unitary step} (qop);
+\draw[arr] (qop) -- node[lab]{fromQOp} (circ);
+\draw[arr] (circ) -- node[lab]{toTket} (tket);
+\draw[arr] (tket.north west) ++(4,0) -- node[right=1mm,font=\footnotesize]{gates} (acts.south east);
+\end{tikzpicture}
+\caption{The translation. \code{showHugr} is the upper row, and uses the lower
+row for each unitary step.}
+\label{fig:pipeline}
+\end{figure}
+
+\section{Rewriting operators to Tket's gates}
+
+An angle $t$ is in units of $\pi$, as in QPP. We write
+$\rot at=e^{-i\pi ta/2}$ for the rotation about a Hermitian unitary $a$,
+$\ph t=e^{i\pi t}$ for a phase, and $\ctl kg$ for the gate $g$ under $k$
+controls. Thus \code{C (C X)} is $\ctl2X$. Table~\ref{tab:gates} lists the gates
+that need no translation.
+
+\begin{table}[!ht]
+\centering\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+QPP & Tket & Native two-qubit gates\\
+\midrule
+\code{X}, \code{Y}, \code{Z}, \code{H}, \code{SX} & \code{X}, \code{Y}, \code{Z}, \code{H}, \code{V} & 0\\
+\code{R Z t} for $t=\pm\frac14,\pm\frac12,1$ & \code{T}, \code{Tdg}, \code{S}, \code{Sdg}, \code{Z} & 0\\
+\code{R X t}, \code{R Y t}, \code{R Z t} & \code{Rx}, \code{Ry}, \code{Rz} & 0\\
+\code{C X}, \code{C Y}, \code{C Z} & \code{CX}, \code{CY}, \code{CZ} & 1\\
+\code{C (R Z t)} & \code{CRz} & 1\\
+\code{C (C X)} & \code{Toffoli} & 5\\
+\bottomrule
+\end{tabular}
+\caption{The gates of \code{tketGate}, equal up to a global phase. The last
+column counts how often a compiled program runs Helios's own two-qubit gate, a
+rotation about $Z\otimes Z$.}
+\label{tab:gates}
+\end{table}
+
+\code{toTket} first applies \code{QC.simplify}, which flattens the operator to a
+list of elementary gates on explicit wires, moves permutations to the end, and
+fuses neighboring gates. It then rewrites each remaining gate. Some rewrites use
+an \emph{ancilla}, an additional wire that holds $\ket0$ before and after the
+gate.
+
+\begin{proposition}
+Let $c$ be a well-typed circuit on $n$ wires, and let $c'$ be \code{toTket c}, on
+$n+m$ wires. Then $c'$ consists of the gates in Table~\ref{tab:gates},
+permutations, and global phases, and for every state $\ket\psi$ of $n$ qubits
+\[
+  \sem{c'}\bigl(\ket\psi\otimes\ket{0^m}\bigr)
+  =\bigl(\sem c\ket\psi\bigr)\otimes\ket{0^m}.
+\]
+\end{proposition}
+
+The equation includes the global phase. It holds for a circuit if it holds for
+each gate, and for each gate it follows from the rules below. Most of them have
+the form $v^\dagger g\,v$: change to a basis where the gate is simple, apply it,
+and change back. In the code this is written \code{g \textasciigrave within\textasciigrave{} v}.
+
+\topic{Controlled phases.}
+A phase on $k\ge1$ controls has no target. The last control takes that role:
+\begin{equation}
+  \ctl k{\ph t}=\ctl{k-1}{\ph{t/2}}\cdot\ctl{k-1}{\rot Zt}.
+  \label{eq:phase}
+\end{equation}
+When the first $k-1$ controls are 1, the right-hand side multiplies the last
+control's $\ket0$ by $e^{i\pi t/2}e^{-i\pi t/2}=1$ and its $\ket1$ by
+$e^{i\pi t/2}e^{i\pi t/2}=e^{i\pi t}$. A controlled phase gate, the building
+block of the Fourier transform, therefore costs one two-qubit gate. The
+rule is used for up to two controls. More are first reduced as follows.
+
+\topic{Many controls.}
+Two controls are replaced by one ancilla that holds their conjunction, written
+by a Toffoli gate before the operation and erased by another one after it
+\cite{barenco}. Repeating this until two controls are left gives $\ctl kX$ with
+$2k-3$ Toffoli gates and $k-2$ ancillas (Figure~\ref{fig:cccx}). $Y$, $Z$ and $H$
+under several controls are $X$ in another basis:
+$\ctl k{v^\dagger X v}=v^\dagger\,\ctl kX\,v$, with $v$ on the target only.
+
+\begin{figure}[!ht]
+\centering
+\begin{quantikz}[row sep=2.5mm,column sep=4mm]
+\lstick{$q_{0}$} & \ctrl{3} & \qw \\
+\lstick{$q_{1}$} & \ctrl{2} & \qw \\
+\lstick{$q_{2}$} & \ctrl{1} & \qw \\
+\lstick{$q_{3}$} & \targ{} & \qw
+\end{quantikz}
+\quad\raisebox{0mm}{$\longmapsto$}\quad
+\begin{quantikz}[row sep=2.5mm,column sep=4mm]
+\lstick{$q_{0}$} & \ctrl{1} & \qw & \ctrl{1} & \qw \\
+\lstick{$q_{1}$} & \ctrl{3} & \qw & \ctrl{3} & \qw \\
+\lstick{$q_{2}$} & \qw & \ctrl{1} & \qw & \qw \\
+\lstick{$q_{3}$} & \qw & \targ{} & \qw & \qw \\
+\lstick{$\ket0$} & \targ{} & \ctrl{-1} & \targ{} & \qw\rstick{$\ket0$}
+\end{quantikz}
+\caption{\code{toTket} on \code{C (C (C X))}. The ancilla holds the conjunction
+of two controls.}
+\label{fig:cccx}
+\end{figure}
+
+\topic{Rotations about tensor products.}
+Let $a$ be a tensor product of $I$, $X$, $Y$, $Z$ and $H$. Each factor other
+than $I$ is $v^\dagger Zv$ for a one-qubit gate $v$, so $\rot at$ is a rotation
+about $Z\otimes\dots\otimes Z$ in another basis. Since
+$\mathit{CX}\,(I\otimes Z)\,\mathit{CX}=Z\otimes Z$, a ladder of \code{CX} gates
+reduces that to $\rot Zt$ on one wire. The last two factors take only one
+two-qubit gate together (Figure~\ref{fig:xy}):
+\begin{equation}
+  \rot{Z\otimes Z}t=(I\otimes\rot Zt)\cdot\ctl1{\rot Z{-2t}}.
+\end{equation}
+
+\begin{figure}[!ht]
+\centering
+\begin{quantikz}[row sep=3mm,column sep=4mm]
+\lstick{$q_{0}$} & \gate[wires=2]{R_{X\otimes Y}(\pi/3)} & \qw \\
+\lstick{$q_{1}$} &  & \qw
+\end{quantikz}
+\quad\raisebox{0mm}{$\longmapsto$}\quad
+\begin{quantikz}[row sep=3mm,column sep=4mm]
+\lstick{$q_{0}$} & \gate{H} & \ctrl{1} & \gate{H} & \qw & \qw \\
+\lstick{$q_{1}$} & \gate{R_X(\pi/2)} & \gate{R_Z(-2\pi/3)} & \gate{R_Z(\pi/3)} & \gate{R_X(-\pi/2)} & \qw
+\end{quantikz}
+\caption{\code{toTket} on \code{R (X $\otimes$ Y) (1/3)}. Angles in circuits are
+in radians.}
+\label{fig:xy}
+\end{figure}
+
+\topic{Rotations about any other axis.}
+A Hermitian unitary $a$ has eigenvalues $1$ and $-1$. The operator
+$w=(H\otimes I)\,\ctl1a\,(H\otimes I)$ writes the eigenvalue to an ancilla: if
+$a\ket{\psi_\pm}=\pm\ket{\psi_\pm}$, then
+$w\ket0\ket{\psi_+}=\ket0\ket{\psi_+}$ and
+$w\ket0\ket{\psi_-}=\ket1\ket{\psi_-}$. Rotating the ancilla about $Z$ gives each
+part its phase $e^{\mp i\pi t/2}$, and $w^\dagger$ erases the eigenvalue:
+\begin{equation}
+  w^\dagger\,(\rot Zt\otimes I)\,w\;\ket0\ket\psi=\ket0\,\rot at\ket\psi.
+\end{equation}
+The only requirement is that \code{C a} can be translated, for which the same
+rules are used. Figure~\ref{fig:pswap} shows this for a swap as the axis, which
+is a partial swap of two qubits.
+
+\begin{figure}[!ht]
+\centering
+\begin{quantikz}[row sep=3mm,column sep=4mm]
+\lstick{$q_{0}$} & \targ{} & \ctrl{1} & \targ{} & \targ{} & \qw & \ctrl{1} & \targ{} & \qw \\
+\lstick{$q_{1}$} & \ctrl{-1} & \targ{} & \ctrl{-1} & \ctrl{-1} & \qw & \targ{} & \ctrl{-1} & \qw \\
+\lstick{$\ket0$} & \gate{H} & \ctrl{-1} & \gate{H} & \gate{R_{Z}(\pi/3)} & \gate{H} & \ctrl{-1} & \gate{H} & \qw\rstick{$\ket0$}
+\end{quantikz}
+\caption{\code{toTket} on \code{R (Permute [1,0]) (1/3)}. The first three columns
+write the eigenvalue of the swap to the ancilla.}
+\label{fig:pswap}
+\end{figure}
+
+\topic{Diagonal operators.}
+\code{QC.simplify} collects diagonal gates into trees of phases. For exponents
+$p$ and $q$ that differ only in the last wire,
+\begin{equation}
+  \operatorname{diag}(\ph p,\ph q)=\ph{\tfrac{p+q}2}\,\rot Z{q-p}.
+\end{equation}
+The means form a diagonal operator on one wire fewer, which is translated in the
+same way. The differences are the angles of a rotation of the last wire, selected
+by the others. Such a rotation is split at its first selecting wire into the mean
+of the two halves and, between two \code{CX} gates, half their difference,
+because $X\,\rot ZtX=\rot Z{-t}$.
+
+\topic{The rest.}
+$\mathit{SX}=\ph{1/4}\,\rot X{1/2}$ becomes a rotation when it is controlled. A
+controlled permutation is a sequence of controlled swaps, each a Toffoli gate
+between two \code{CX} gates. A direct sum $a\oplus b$ that is not diagonal has
+been split by \code{QC.simplify} into $a$ and $b$, each under a control.
+
+\section{Writing the program as a graph}
+
+HUGR represents a program as a dataflow graph \cite{hugr}. The work on this
+backend began with a prototype written with Mark Koch of Quantinuum in January 2026. Its nodes are
+operations, and its edges carry qubits, angles and bits from one operation to the
+next. A qubit must be used exactly once: a gate consumes the qubits that it acts
+on and returns new ones. The order of the lines in a file has no meaning.
+Figure~\ref{fig:bell} shows the graph of the Bell pair. In the text, its
+\code{H} and \code{CX} are
+
+\begin{lstlisting}[language={},basicstyle=\footnotesize\ttfamily]
+((tket.quantum.H) [%1] [%3] (signature (core.fn [prelude.qubit] [prelude.qubit])))
+((tket.quantum.CX) [%3 %5] [%7 %8] (signature ...))
+\end{lstlisting}
+
+\begin{figure}[!ht]
+\centering
+\begin{tikzpicture}[x=1mm,y=1mm,font=\footnotesize\ttfamily,
+  op/.style={draw=ink,fill=codebg,rounded corners=1.5pt,minimum height=6mm,inner xsep=1.6mm},
+  arr/.style={-{Stealth[length=2mm]},draw=ink},
+  ord/.style={-{Stealth[length=2mm]},draw=accent,densely dashed,semithick}]
+\node[op] (a0) at (0,0) {QAlloc};
+\node[op] (h) at (20,0) {H};
+\node[op] (a1) at (0,-14) {QAlloc};
+\node[op,minimum height=20mm] (cx) at (38,-7) {CX};
+\node[op] (m0) at (65,0) {MeasureFree};
+\node[op] (m1) at (65,-14) {MeasureFree};
+\node[op] (r0) at (90,0) {Read};
+\node[op] (r1) at (90,-14) {Read};
+\node[op] (c0) at (114,0) {result c[0]};
+\node[op] (c1) at (114,-14) {result c[1]};
+\node[op] (end) at (141,-7) {end};
+\draw[arr] (a0) -- node[above]{\%1} (h);
+\draw[arr] (h) -- node[above]{\%3} (h -| cx.west);
+\draw[arr] (a1) -- node[above]{\%5} (a1 -| cx.west);
+\draw[arr] (m0 -| cx.east) -- node[above]{\%7} (m0);
+\draw[arr] (m1 -| cx.east) -- node[above]{\%8} (m1);
+\draw[arr] (m0) -- (r0); \draw[arr] (m1) -- (r1);
+\draw[arr] (r0) -- (c0); \draw[arr] (r1) -- (c1);
+\draw[ord] (c0) -- (end); \draw[ord] (c1) -- (end);
+\end{tikzpicture}
+\caption{The Bell pair as a dataflow graph. Solid edges carry values. Dashed
+edges are order edges, which only say what comes first.}
+\label{fig:bell}
+\end{figure}
+
+\code{showHugr} turns the steps of a program into single actions: apply a gate,
+prepare a qubit, or measure one. It performs them in order, and remembers which
+qubit each wire holds. A qubit is allocated when its wire is first used.
+
+\topic{When a qubit is no longer needed.}
+A pass from the last action to the first records which wires still matter after
+each action. A wire stops mattering after its last use, or when the next thing
+that happens to it is a preparation. Its qubit is then freed. This also decides
+how to measure: Tket's \code{Measure} keeps the qubit, and \code{MeasureFree}
+gives it up, which spares the hardware from restoring it.
+
+\topic{Order edges.}
+Two things depend on the order of operations and not on data. An \emph{order
+edge} states each of them:
+\begin{itemize}
+\item Every result comes before the end of the function. The tools drop a result
+  without this edge.
+\item On each wire, freeing a qubit comes before allocating the next one. Without
+  this edge the compiler may allocate first. The program then holds more qubits
+  than it has declared, and stops.
+\end{itemize}
+The second case arises whenever a wire is measured and then prepared again. The
+program
+
+\begin{lstlisting}
+[Unitary H, Measure [0], Initialize [0] [1], Measure [0]]
+\end{lstlisting}
+
+needs one qubit, but only because the order edge puts the first
+\code{MeasureFree} before the second \code{QAlloc}.
+
+\section{How it was tested}
+
+Each half of the translation is tested against QPP's own semantics, and the
+result is tested with Quantinuum's tools (Table~\ref{tab:tests}). The first two
+rows need nothing but Haskell. They are exact up to rounding, because they compare
+operators and probabilities, not samples. The interpreter in the second row
+follows the rules of HUGR strictly. It rejects a qubit that is used twice or never
+freed, and it allocates each qubit as early as the edges allow, which is the worst
+case for the number of qubits.
+
+\begin{table}[!ht]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{41mm}L@{}}
+\toprule
+Question & Method\\
+\midrule
+Does \code{toTket} keep the operator? &
+Apply both circuits to every basis state, with ancillas in $\ket0$. Random
+operators, operators with many controls or unusual axes, Fourier transforms.\\
+\addlinespace
+Does the text do what the program does? &
+Read the text back with a small interpreter, and compare the exact probabilities
+of all outcomes with those of \code{evalProg}. Random and fixed programs.\\
+\addlinespace
+Do Quantinuum's tools agree? &
+Compile for Helios and Sol, simulate, and compare the counts with the exact
+probabilities. Each count must be within about five standard deviations, and an
+outcome of probability zero must never occur.\\
+\bottomrule
+\end{tabularx}
+\caption{The three comparisons in \code{test/HurgTest.hs}: 57 tests that need
+only Haskell, and 46 that use the simulator. All pass.}
+\label{tab:tests}
+\end{table}
+
+\topic{What testing found.}
+Random programs in the simulator exposed the missing order edge described above:
+some of them stopped with the message ``No more qubits available to allocate''.
+The interpreter had not found it, because it then ran the operations in the order
+of the lines. It has allocated as early as possible since. Later, a deliberate
+mistake in the name of the gate \code{Sdg} went unnoticed, since no test produced
+that gate. The name was right, and a new test now runs every gate of
+Table~\ref{tab:gates}.
+
+\topic{Can the tests fail?}
+Table~\ref{tab:mistakes} lists seven mistakes that were planted in the module, one
+at a time. The tests that need only Haskell catch each of them.
+
+\begin{table}[!ht]
+\centering\small
+\begin{tabular}{@{}lr@{}}
+\toprule
+Planted mistake & Failing tests of 57\\
+\midrule
+Results are numbered in the wrong order & 37\\
+A measured qubit is always given up & at least 15\\
+The angle of \code{CRz} is halved & 13\\
+The phase in equation~\eqref{eq:phase} is dropped & 11\\
+\code{Permute} is ignored & 9\\
+The order edge between freeing and allocating is missing & 3\\
+\code{Sdg} is written as \code{S} & 2\\
+\midrule
+None & 0\\
+\bottomrule
+\end{tabular}
+\caption{Deliberate mistakes in \code{QPP.Hurg}. With the second, some tests run
+out of time, so its count is a lower bound.}
+\label{tab:mistakes}
+\end{table}
+
+\section{Applications}
+\label{sec:applications}
+
+\code{test/HurgApplications.hs} builds programs from \code{Programs.QFT},
+\code{Programs.QuantumAdder} and \code{Programs.RepeaterProtocol}. Each comes
+with the answer that the theory gives, so these tests do not rely on QPP's
+semantics being right. Table~\ref{tab:applications} lists a selection. The small
+ones are also run through QPP's semantics and the interpreter. The large ones run
+only in the simulator: state vectors (Quest) where possible, and stabilizers
+(Stim) for the Clifford circuits on 38 and 98 qubits.
+
+\begin{table}[!ht]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}Lrrl@{}}
+\toprule
+Program & Qubits & 2-qubit gates & Result\\
+\midrule
+Fourier transform on 10 qubits, then its inverse & 10 & 90 & the input\\
+Phase $201/2^8$, estimated with 8 bits & 9 & 36 & 201\\
+Phase $1/3$, estimated with 4 bits & 5 & 10 & Figure~\ref{fig:phase}\\
+Order of 7 modulo 15 & 7 & 178 & multiples of $1/4$\\
+\addlinespace
+$45+27$ in registers of 6 qubits & 12 & 51 & $72\bmod64=8$\\
+$x+a\bmod8$, for all $x<8$ and $a<4$ at once & 8 & 14 & only correct sums\\
+$5x\bmod16$, for all $x<8$ at once & 8 & 513 & only correct multiples\\
+\addlinespace
+Bell pair over a chain of 4 links & 8 & 13 & all three correlations\\
+Bell pair over a chain of 49 links & 98 & 193 & all three correlations\\
+CHSH game over a chain of 3 links & 6 & 9 & Table~\ref{tab:chsh}\\
+\addlinespace
+A qubit teleported over 3 links, then turned back & 7 & 12 & the input\\
+Fourier transform on 3 qubits, teleported over 2 links, then its inverse & 11 & 30 & the input\\
+Entangled state of 6 qubits, teleported over 11 links, then turned back & 38 & 274 & the input\\
+\bottomrule
+\end{tabularx}
+\caption{Applications, with the number of qubits that the file declares and the
+number of native two-qubit gates that one run executes. ``The input'' means in
+every shot.}
+\label{tab:applications}
+\end{table}
+
+\topic{Phase estimation.}
+Given an eigenstate of $u$ with eigenvalue $e^{2\pi i\varphi}$, controlled powers
+of $u$ and an inverse Fourier transform write $\varphi$ to $t$ qubits. If $\varphi$
+has $t$ binary digits, the answer is certain. Otherwise $k$ occurs with probability
+\[
+  \Pr(k)=\frac{\sin^2(2^t\pi\delta)}{4^t\sin^2(\pi\delta)},
+  \qquad\delta=\varphi-\frac k{2^t}.
+\]
+Figure~\ref{fig:phase} compares this with 10\,000 shots for $\varphi=1/3$ and
+$t=4$. The best answer, $5/16$, has probability $0.685$ and occurred $6870$ times.
+
+\begin{figure}[!ht]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=0.86\linewidth,height=52mm,ybar,bar width=4.2mm,
+  ymode=log,log origin=infty,xmin=-0.6,xmax=15.6,ymin=0.001,ymax=1.4,ytick={0.001,0.01,0.1,1},
+  yticklabels={0.001,0.01,0.1,1},xtick={0,...,15},
+  xlabel={$k$, the estimate of $16\varphi$},ylabel={probability},
+  axis x line*=bottom,axis y line*=left,tick align=outside,
+  ymajorgrids,grid style={black!12},tick label style={font=\footnotesize},
+  label style={font=\small},legend style={draw=none,font=\small,at={(0.98,0.95)},anchor=north east},
+  legend cell align=left]
+\addplot[fill=ink!45,draw=none,area legend] coordinates {
+  (0,0.0041) (1,0.0056) (2,0.0080) (3,0.0167) (4,0.0459) (5,0.6870) (6,0.1704) (7,0.0250)
+  (8,0.0110) (9,0.0069) (10,0.0049) (11,0.0035) (12,0.0027) (13,0.0027) (14,0.0025) (15,0.0031)};
+\addlegendentry{simulated, 10\,000 shots}
+\addplot[sharp plot,only marks,mark=*,mark size=1.5pt,accent] table[row sep=\\] {
+  0 0.0039 \\ 1 0.0052 \\ 2 0.0079 \\ 3 0.0150 \\
+  4 0.0437 \\ 5 0.6849 \\ 6 0.1720 \\ 7 0.0284 \\
+  8 0.0117 \\ 9 0.0067 \\ 10 0.0047 \\ 11 0.0036 \\
+  12 0.0031 \\ 13 0.0029 \\ 14 0.0030 \\ 15 0.0033 \\
+};
+\addlegendentry{theory}
+\end{axis}
+\end{tikzpicture}
+\caption{Phase estimation of $\varphi=1/3$ with four qubits, on a logarithmic scale. A
+probability of 0.003 stands for 30 shots, with a standard deviation of 5.5.}
+\label{fig:phase}
+\end{figure}
+
+\topic{Order finding.}
+The order of 7 modulo 15 is the smallest $r>0$ with $7^r\equiv1$. Finding it is the
+quantum part of factoring 15. Here $u$ multiplies by 7, and the estimated phase is
+one of $0,\frac14,\frac24,\frac34$, each with probability $\frac14$. Multiplying by
+8 modulo 15 rotates the four bits by one place, and
+$7x\equiv15-8x$, so $u$ is a permutation of four wires and four \code{X} gates. In
+10\,000 shots, the four phases occurred 2475, 2493, 2525 and 2507 times, and no
+other value occurred. The denominator gives $r=4$, and
+$\gcd(7^2\pm1,15)$ are the factors 5 and 3.
+
+\topic{Arithmetic.}
+The adders of \code{Programs.QuantumAdder} add in the Fourier basis \cite{draper}.
+With $x$ and $a$ in uniform superposition and a copy of $x$ kept aside, one run
+computes all 32 sums at once. Measuring gives one of them, and in 10\,000 shots
+every one of the 32 valid combinations of $x$, $a$ and $x+a$ occurred, and no
+other.
+
+\topic{Repeaters.}
+A chain of $l$ links starts as $l$ Bell pairs between neighbors. Bell measurements
+at the $l-1$ inner nodes, and corrections that depend on their outcomes, leave one
+Bell pair between the two ends. This takes $4l-3$ two-qubit gates. The Bell pair
+$(\ket{00}+\ket{11})/\sqrt2$ is the only state on which $X\otimes X$, $-Y\otimes Y$
+and $Z\otimes Z$ all have the value 1, so measuring both ends along $X$, along $Y$
+and along $Z$ identifies it. With 49 links, a program of 98 qubits, the ends agreed
+in all 4000 shots along $X$, disagreed in all 4000 along $Y$, and agreed in all 4000
+along $Z$. The 96 measurements in the middle are random, and no two of 2000 shots
+gave the same outcomes.
+
+\topic{The CHSH game.}
+Two players measure the two ends of a chain along axes in the plane of $Z$ and $X$,
+at the angles $a$ and $b$ from $Z$. Their outcomes agree with probability
+$\cos^2(\pi(a-b)/2)$. With $E$ the probability of agreeing minus that of
+disagreeing, a classical strategy satisfies \cite{chsh}
+\[
+  S=E(0,\tfrac14)+E(0,-\tfrac14)+E(\tfrac12,\tfrac14)-E(\tfrac12,-\tfrac14)\le2,
+\]
+and a Bell pair reaches $2\sqrt2\approx2.828$. The simulated chain of three links gives
+$S=2.836\pm0.014$ (Table~\ref{tab:chsh}).
+
+\begin{table}[!ht]
+\centering\small
+\begin{tabular}{@{}ccrrr@{}}
+\toprule
+$a$ & $b$ & Agree, theory & Agree, simulated & $E$, simulated\\
+\midrule
+$0$ & $\phantom-1/4$ & 0.8536 & 0.8563 & $0.7126$\\
+$0$ & $-1/4$ & 0.8536 & 0.8524 & $0.7048$\\
+$1/2$ & $\phantom-1/4$ & 0.8536 & 0.8551 & $0.7102$\\
+$1/2$ & $-1/4$ & 0.1464 & 0.1457 & $-0.7086$\\
+\bottomrule
+\end{tabular}
+\caption{The CHSH game over a chain of three links, with 10\,000 shots for each
+row. The standard deviation of a simulated probability is 0.0035.}
+\label{tab:chsh}
+\end{table}
+
+\topic{Teleportation.}
+Several qubits are teleported over Bell pairs that the repeater has made, all using
+the same inner qubits in turn. To test the phases of the teleported state as well as
+its probabilities, the state is $u\ket j$, and the receiver applies $u^\dagger$. The
+outcome must then be $j$ in every shot, for $u$ a Fourier transform or the circuit
+that prepares $(\ket{0\dots0}+\ket{1\dots1})/\sqrt2$. This is the longest use of
+measurement and preparation in the middle of a program: the version on 38 qubits
+measures 138 times and prepares its 20 inner qubits anew for each of the 6
+teleported qubits.
+
+\section{Costs and limits}
+
+Table~\ref{tab:costs} gives the size of some translated operators. The Fourier
+transform and the adder need no ancillas, and one native two-qubit gate for each
+controlled phase. Translating the Fourier transform on 48 qubits takes well under a
+second.
+
+\begin{table}[!ht]
+\centering\small
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Operator & Ancillas & One-qubit & Two-qubit & Toffoli\\
+\midrule
+\code{qft n} & 0 & $n(n+1)/2$ & $n(n-1)/2$ & 0\\
+\quad $n=16$ & 0 & 136 & 120 & 0\\
+\quad $n=48$ & 0 & 1176 & 1128 & 0\\
+\code{addRegister 16 16} & 0 & 408 & 376 & 0\\
+\code{X} under $k\ge2$ controls & $k-2$ & 0 & 0 & $2k-3$\\
+Dense diagonal on 10 wires & 0 & 475 & 1474 & 0\\
+Different rotations, chosen by 7 wires & 6 & 506 & 127 & 1524\\
+\addlinespace
+$y\mapsto y+5x$, each adder controlled as a whole & 1 & 93 & 93 & 84\\
+$y\mapsto y+5x$, only the phases controlled & 0 & 29 & 21 & 0\\
+\bottomrule
+\end{tabular}
+\caption{Gates of translated operators. The last two rows are the same operator on
+$3+4$ wires.}
+\label{tab:costs}
+\end{table}
+
+Three cases use more gates than they have to:
+
+\begin{itemize}
+\item \emph{Controlled conjugation.} An adder is $v^\dagger g\,v$, where $v$ is a
+  Fourier transform. A control on the whole is a control on $g$ alone, since
+  $\ctl1{v^\dagger g\,v}=v^\dagger\,\ctl1g\,v$. The translation does not use this,
+  and controls each gate of $v$ as well. For the multiplication by 5 in
+  Table~\ref{tab:costs}, the difference is 513 or 21 native two-qubit gates.
+  Until \code{toTket} applies the rule, the program should.
+\item \emph{Selected rotations.} A direct sum of $2^k$ rotations of one qubit about
+  the same axis, by different angles, becomes $2^k$ rotations under $k$ controls. Known circuits need $2^k$ \code{CX} gates and
+  no Toffoli gate \cite{shende}.
+\item \emph{Dense diagonals.} The translation needs 1474 two-qubit gates for one on
+  10 wires. Known circuits need at most $2^{10}-2=1022$ \cite{bullock}.
+\end{itemize}
+
+Two limits concern the evidence and not the translation. The simulator was run
+without noise, so the results say that the programs are right, not how well a machine
+would run them. And no program has been sent to Helios or Sol: they have passed the
+compiler's checks for both.
+
+\section{Running it}
+
+The tests are one suite. Without the environment variable it needs only Haskell.
+
+\begin{lstlisting}[language={}]
+cabal run HurgTest
+HUGR_PYTHON=/path/to/venv/bin/python cabal run HurgTest
+\end{lstlisting}
+
+The Python environment needs the packages \code{hugr}, \code{selene-sim} and
+\code{selene-hugr-qis-compiler}. The results in this note were made with versions
+0.18.10, 0.3.8 and 0.5.4. The simulator for large Clifford circuits is a third
+argument of the script: \code{python test/hurg.py FILE SHOTS Stim}.
+
+\begin{thebibliography}{9}\small
+\bibitem{barenco}
+A.~Barenco, C.~H.~Bennett, R.~Cleve, D.~P.~DiVincenzo, N.~Margolus, P.~Shor,
+T.~Sleator, J.~A.~Smolin, and H.~Weinfurter.
+\newblock Elementary gates for quantum computation.
+\newblock \emph{Physical Review A}, 52(5):3457--3467, 1995.
+\newblock \href{https://arxiv.org/abs/quant-ph/9503016}{arXiv:quant-ph/9503016}.
+\bibitem{bullock}
+S.~S.~Bullock and I.~L.~Markov.
+\newblock Smaller circuits for arbitrary $n$-qubit diagonal computations.
+\newblock \emph{Quantum Information \& Computation}, 4(1):27--47, 2004.
+\newblock \href{https://arxiv.org/abs/quant-ph/0303039}{arXiv:quant-ph/0303039}.
+\bibitem{chsh}
+J.~F.~Clauser, M.~A.~Horne, A.~Shimony, and R.~A.~Holt.
+\newblock Proposed experiment to test local hidden-variable theories.
+\newblock \emph{Physical Review Letters}, 23(15):880--884, 1969.
+\newblock \href{https://doi.org/10.1103/PhysRevLett.23.880}{doi:10.1103/PhysRevLett.23.880}.
+\bibitem{draper}
+T.~G.~Draper.
+\newblock Addition on a quantum computer.
+\newblock 2000.
+\newblock \href{https://arxiv.org/abs/quant-ph/0008033}{arXiv:quant-ph/0008033}.
+\bibitem{hugr}
+M.~Koch, A.~Borgna, S.~Sivarajah, A.~Lawrence, A.~Edgington, D.~Wilson, C.~Roy,
+L.~Mondada, L.~Heidemann, and R.~Duncan.
+\newblock HUGR: A quantum-classical intermediate representation.
+\newblock 2025.
+\newblock \href{https://arxiv.org/abs/2510.11420}{arXiv:2510.11420}.
+\bibitem{shende}
+V.~V.~Shende, S.~S.~Bullock, and I.~L.~Markov.
+\newblock Synthesis of quantum logic circuits.
+\newblock \emph{IEEE Transactions on Computer-Aided Design}, 25(6):1000--1010, 2006.
+\newblock \href{https://arxiv.org/abs/quant-ph/0406176}{arXiv:quant-ph/0406176}.
+\end{thebibliography}
+\end{document}
