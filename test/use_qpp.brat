@@ -1,0 +1,47 @@
+-- BRAT programs that call functions written by QPP. HurgTest writes the module
+-- programs with showBrat, runs each kernel here on qubits in the state 0, and
+-- measures its outputs. Each has one right answer.
+open import programs
+
+ext "tket.X" X :: { Qubit -o Qubit }
+ext "tket.Z" Z :: { Qubit -o Qubit }
+ext "tket.H" H :: { Qubit -o Qubit }
+ext "tket.S" S :: { Qubit -o Qubit }
+ext "tket.Sdg" Sdg :: { Qubit -o Qubit }
+ext "tket.T" T :: { Qubit -o Qubit }
+ext "tket.Reset" Reset :: { Qubit -o Qubit }
+
+xIf :: { Bit, Qubit -o Qubit }
+xIf = { true, q => X(q)
+      | false, q => q }
+
+zIf :: { Bit, Qubit -o Qubit }
+zIf = { true, q => Z(q)
+      | false, q => q }
+
+-- The corrections depend on the outcomes, which QPP cannot express.
+teleport :: { Qubit, Qubit, Qubit -o Qubit, Qubit, Qubit }
+teleport = { q, a, b =>
+  let m0, m1, q, a, b = bell_measure(S(H(q)), a, b) in
+  Reset(q), Reset(a), H(Sdg(zIf(m0, xIf(m1, b)))) }
+
+-- The Fourier transform of 5, which is 101, undone by BRAT's own gates.
+fourier :: { Qubit, Qubit, Qubit -o Qubit, Qubit, Qubit }
+fourier = { a, b, c =>
+  let a, b, c = qft3(X(a), b, X(c)) in
+  H(Z(a)), H(Sdg(b)), H(S(T(c))) }
+
+-- The Fourier transform of 5, prepared by BRAT's own gates, and undone.
+inverse_fourier :: { Qubit, Qubit, Qubit -o Qubit, Qubit, Qubit }
+inverse_fourier = { a, b, c => iqft3(Z(H(a)), S(H(b)), Z(T(H(c)))) }
+
+-- H under three controls that are 1, undone by BRAT's own H.
+ancillas :: { Qubit, Qubit, Qubit, Qubit -o Qubit, Qubit, Qubit, Qubit }
+ancillas = { a, b, c, t =>
+  let a, b, c, t = ccch(X(a), X(b), X(c), t) in
+  a, b, c, H(t) }
+
+-- prepared prepares 10, whatever it gets, measures the first qubit, and flips it.
+-- mod has no steps and no qubits.
+preparation :: { Qubit, Qubit -o Bit, Qubit, Qubit }
+preparation = { a, b => prepared(H(a), H(b)), mod() }

@@ -27,12 +27,13 @@
 --   axis that `typeCheck` cannot prove Hermitian.
 --
 --   `showLibrary` writes programs as functions that programs in other languages
---   can call. `showGuppy` writes the same as a Python module for guppy.
-module QPP.Hurg (showHugr, showLibrary, showGuppy, toTket, tketGate) where
+--   can call. `showGuppy` writes the same as a Python module for guppy, and
+--   `showBrat` writes the declarations of the functions for BRAT.
+module QPP.Hurg (showHugr, showLibrary, showGuppy, showBrat, toTket, tketGate) where
 
 import Control.Monad (when, zipWithM, zipWithM_)
 import Control.Monad.RWS.Strict (RWS, evalRWS, gets, modify, state, tell)
-import Data.Char (isAlphaNum, isAscii, isDigit)
+import Data.Char (isAlpha, isAscii, isDigit)
 import Data.Foldable (for_, toList)
 import Data.List (intercalate, nub, sort, (\\))
 import qualified Data.Map.Strict as M
@@ -299,8 +300,8 @@ showHugr prog = showModule [showFunction "private _main" metadata [] body]
 --   with the name f is the function qpp.f.
 showLibrary :: [(String, Program)] -> String
 showLibrary progs = showModule
-  [ showFunction ("public " ++ hugrName name) [][ Link ("%q" ++ show w) qubitType | w <- wires ] body
-  | (name, prog) <- withNames progs
+  [ showFunction ("public " ++ hugrName name) [] [ Link ("%q" ++ show w) qubitType | w <- wires ] body
+  | (name, prog) <- withNames [] progs
   , let wires = [0 .. prog_qubits prog - 1]
         body  = (++) <$> performAll (S.fromList wires) (programActions prog) <*> traverse qubit wires ]
 
@@ -327,45 +328,89 @@ showGuppy progs = unlines $
   , "from guppylang.library import link_name"
   , "from guppylang.std.quantum import qubit"
   , "from hugr.package import Package" ]
-  ++ concat [ declaration name (prog_qubits prog) (programActions prog) | (name, prog) <- progs ]
+  ++ concat [ declaration name (callOf prog) | (name, prog) <- withNames reserved progs ]
   ++ [ "", "", "library = Package(Package.from_str(r'''" ++ showLibrary progs ++ "''').modules,"
      , "                  [tket_exts.quantum(), tket_exts.rotation(), tket_exts.measurement()])" ]
   where
-    declaration name n actions =
+    declaration name (Call qubits outcomes ancillas) =
       [ "", "" ]
       ++ [ "# Ancillas, while it runs: " ++ show ancillas | ancillas > 0 ]
       ++ [ "@guppy.declare"
          , "@link_name(\"" ++ hugrName name ++ "\")"
-         , "def " ++ name ++ "(" ++ commas [ "q" ++ show w ++ ": qubit" | w <- [0 .. n-1] ] ++ ") -> " ++ result ++ ": ..." ]
-      where
-        ancillas = S.size (S.filter (>= n) (usedWires actions))
-        result   = case [ "bool" | Read _ <- actions ] of
-          []     -> "None"
-          [bool] -> bool
-          bools  -> "tuple[" ++ commas bools ++ "]"
-    commas = intercalate ", "
+         , "def " ++ name ++ "(" ++ commas [ "q" ++ show w ++ ": qubit" | w <- [0 .. qubits-1] ] ++ ") -> " ++ result ++ ": ..." ]
+      where result = case replicate outcomes "bool" of
+              []     -> "None"
+              [bool] -> bool
+              bools  -> "tuple[" ++ commas bools ++ "]"
+
+    -- Python's keywords, and the names that the module uses itself.
+    reserved = words
+      "False None True and as assert async await break class continue def del elif \
+      \else except finally for from global if import in is lambda nonlocal not or \
+      \pass raise return try while with yield \
+      \library tket_exts guppy link_name qubit Package bool tuple"
+
+-- | The declarations of the functions of `showLibrary`, as kernels for BRAT:
+--
+--   >  writeFile "qft.brat" $ showBrat    [("qft3", [Unitary (qft 3)])]
+--   >  writeFile "qft.hugr" $ showLibrary [("qft3", [Unitary (qft 3)])]
+--
+--   A BRAT program imports the declarations, and is linked with the definitions:
+--
+--   >  open import qft
+--   >
+--   >  twice :: { Qubit, Qubit, Qubit -o Qubit, Qubit, Qubit }
+--   >  twice = { a, b, c => qft3(qft3(a, b, c)) }
+--
+--   >  brat --run twice --format program --link qft.hugr twice.brat
+showBrat :: [(String, Program)] -> String
+showBrat progs = unlines $
+  [ "-- Quantum programs written by QPP, as kernels for BRAT."
+  , "--"
+  , "-- A BRAT program that calls them is linked with their definitions, which"
+  , "-- showLibrary writes:"
+  , "--"
+  , "--     brat --run ... --format program --link FILE.hugr ..." ]
+  ++ concat [ declaration name (callOf prog) | (name, prog) <- withNames reserved progs ]
+  where
+    declaration name (Call qubits outcomes ancillas) =
+      [ "" ]
+      ++ [ "-- Ancillas, while it runs: " ++ show ancillas | ancillas > 0 ]
+      ++ [ "ext \"" ++ hugrName name ++ "\" " ++ name ++ " :: { " ++ commas (replicate qubits "Qubit")
+           ++ " -o " ++ commas (replicate outcomes "Bit" ++ replicate qubits "Qubit") ++ " }" ]
+
+    -- BRAT's keywords, and the names of its constructors and types.
+    reserved = words
+      "type ext import let in of \
+      \succ doub full nil some none true false zero cons snoc concatEqEven concatEqOdd riffle omit \
+      \List Vec Nat Int Option Bool Bit Float String Thin Qubit Money"
+
+-- | What a caller of a program has to know: the number of its qubits, of its
+--   outcomes, and of the ancillas that it takes besides while it runs.
+data Call = Call Int Int Int
+
+callOf :: Program -> Call
+callOf prog = Call n (length [ () | Read _ <- actions ]) (S.size (S.filter (>= n) (usedWires actions)))
+  where n       = prog_qubits prog
+        actions = programActions prog
+
+commas :: [String] -> String
+commas = intercalate ", "
 
 -- | With this prefix, no name is a keyword of HUGR or a function of another tool.
 hugrName :: String -> String
 hugrName name = "qpp." ++ name
 
--- | Programs with names that Python accepts, and that are all different.
-withNames :: [(String, Program)] -> [(String, Program)]
-withNames progs = case filter (not . valid) names ++ (names \\ nub names) of
+-- | Programs with names that are all different, that other languages accept, and
+--   that are not among the reserved ones.
+withNames :: [String] -> [(String, Program)] -> [(String, Program)]
+withNames reserved progs = case filter (not . valid) names ++ (names \\ nub names) of
   []       -> progs
   name : _ -> error ("QPP.Hurg: not a name for a function, or used twice: " ++ show name)
   where
     names      = map fst progs
-    valid name = not (null name) && all letter name && not (isDigit (head name)) && name `notElem` reserved
-    letter c   = isAscii c && isAlphaNum c || c == '_'
-
--- | Python's keywords, and the names that the module of `showGuppy` uses itself.
-reserved :: [String]
-reserved = words
-  "False None True and as assert async await break class continue def del elif \
-  \else except finally for from global if import in is lambda nonlocal not or \
-  \pass raise return try while with yield \
-  \library tket_exts guppy link_name qubit Package bool tuple"
+    valid name = any letter (take 1 name) && all (\c -> letter c || isDigit c || c == '_') name && name `notElem` reserved
+    letter c   = isAscii c && isAlpha c
 
 showModule :: [[String]] -> String
 showModule functions = "HUGRiHJv)@[]"      -- text, not compressed, no extensions defined

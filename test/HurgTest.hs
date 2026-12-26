@@ -9,13 +9,14 @@
 --   This needs none of Quantinuum's tools. If their emulator is installed, with
 --   @cabal run InstallEmulator@, programs are also compiled and run in it. If
 --   python3, or the Python that QPP_PYTHON names, has the package guppylang, guppy
---   programs that call QPP are run too. The suite says which tests it leaves out.
+--   programs that call QPP are run too, and with the program brat, BRAT programs.
+--   The suite says which tests it leaves out.
 module Main where
 
 import QPP
 import QPP.Hurg
 import QPP.Hurg.Emulate
-import QPP.Hurg.Selene (isInstalled)
+import QPP.Hurg.Selene (isInstalled, selene)
 import qualified QPP.QCirc as QC
 import qualified QPP.Semantics.Statevector as SV
 import QPP.Semantics.Matrix (CMat)
@@ -23,18 +24,19 @@ import Programs.QFT (qft)
 import Programs.QuantumAdder (addConstant, addRegister, phaseAdd)
 import Programs.RepeaterProtocol (repeater, teleport)
 
-import Control.Exception (ErrorCall, evaluate, try)
+import Control.Exception (ErrorCall, bracket, evaluate, try)
 import Control.Monad (filterM, unless, when)
-import Data.Foldable (toList)
+import Data.Foldable (for_, toList)
 import Data.List (foldl', isInfixOf, isPrefixOf, partition, sort, stripPrefix, tails)
 import qualified Data.Map.Strict as M
 import Data.Maybe (catMaybes, fromMaybe, isJust, isNothing, listToMaybe, mapMaybe)
 import qualified Data.Set as S
 import Numeric.LinearAlgebra (kronecker, norm_2)
-import System.Directory (findExecutable)
+import System.Directory (createDirectory, findExecutable, getTemporaryDirectory, removePathForcibly)
 import System.Environment (lookupEnv)
 import System.Exit (ExitCode(..))
-import System.Process (readProcessWithExitCode)
+import System.FilePath ((</>))
+import System.Process (getCurrentPid, readProcessWithExitCode)
 
 import Test.Tasty
 import Test.Tasty.HUnit
@@ -448,7 +450,7 @@ fixedPrograms = testGroup "Fixed programs"
   where operations prog = sort [ op | Node name _ _ <- readNodes (showHugr prog)
                                     , Just op <- [stripPrefix "tket.quantum." name] ]
 
--- | The programs that @test/use_guppy.py@ calls. The last one has no steps, and
+-- | The programs that @test/use_guppy.py@ and @test/use_qpp.brat@ call. The last one has no steps, and
 --   its name is a keyword of HUGR.
 library :: [(String, Program)]
 library =
@@ -473,20 +475,30 @@ libraries = testGroup "Libraries"
         , "# Ancillas, while it runs: 1", "@link_name(\"qpp.ccch\")", "def ccch(q0: qubit, q1: qubit, q2: qubit, q3: qubit) -> None: ..."
         , "@link_name(\"qpp.prepared\")", "def prepared(q0: qubit, q1: qubit) -> bool: ..."
         , "@link_name(\"qpp.mod\")", "def mod() -> None: ..." ]
+  , testCase "the declarations for BRAT" $
+      [ line | line <- lines (showBrat library), any (`isPrefixOf` line) ["ext ", "-- Ancillas"] ] @?=
+        [ "ext \"qpp.bell_measure\" bell_measure :: { Qubit, Qubit, Qubit -o Bit, Bit, Qubit, Qubit, Qubit }"
+        , "ext \"qpp.qft3\" qft3 :: { Qubit, Qubit, Qubit -o Qubit, Qubit, Qubit }"
+        , "ext \"qpp.iqft3\" iqft3 :: { Qubit, Qubit, Qubit -o Qubit, Qubit, Qubit }"
+        , "-- Ancillas, while it runs: 1", "ext \"qpp.ccch\" ccch :: { Qubit, Qubit, Qubit, Qubit -o Qubit, Qubit, Qubit, Qubit }"
+        , "ext \"qpp.prepared\" prepared :: { Qubit, Qubit -o Bit, Qubit, Qubit }"
+        , "ext \"qpp.mod\" mod :: {  -o  }" ]
   , testCase "the names of the functions" $
       [ words line !! 2 | line <- lines (showLibrary library), "(define-func" `isPrefixOf` line ]
         @?= [ "qpp." ++ name | (name, _) <- library ]
   , testCase "each function occurs once, with its own nodes" $
       [ line | line <- lines (showLibrary library), "(define-func" `isPrefixOf` line || "    ((" `isPrefixOf` line ]
         @?= concat [ [ line | line <- lines (showLibrary [f]), "(define-func" `isPrefixOf` line || "    ((" `isPrefixOf` line ] | f <- library ]
-  , refused "a name that is used twice" [("f", bell), ("f", bell)]
-  , refused "a name that Python does not accept" [("2f", bell)]
-  , refused "a keyword of Python" [("not", bell)]
-  , refused "a name that the module for guppy uses itself" [("library", bell)]
+  , refused "a name that is used twice" showLibrary [("f", bell), ("f", bell)]
+  , refused "a name that starts with a digit" showLibrary [("2f", bell)]
+  , refused "a keyword of Python" showGuppy [("not", bell)]
+  , refused "a name that the module for guppy uses itself" showGuppy [("library", bell)]
+  , refused "a keyword of BRAT" showBrat [("of", bell)]
+  , refused "a constructor of BRAT" showBrat [("zero", bell)]
   ]
   where
-    refused name progs = testCase name $
-      (try (evaluate (length (showLibrary progs))) :: IO (Either ErrorCall Int)) >>= \case
+    refused name written progs = testCase name $
+      (try (evaluate (length (written progs))) :: IO (Either ErrorCall Int)) >>= \case
         Left e  -> assertBool (show e) ("not a name" `isInfixOf` show e)
         Right _ -> assertFailure "accepted"
 
@@ -506,6 +518,36 @@ guppyPython = do
     hasGuppy python = do
       (exit, _, _) <- readProcessWithExitCode python ["-c", "import guppylang"] ""
       pure (exit == ExitSuccess)
+
+-- | BRAT programs that call the functions of `library`, with their number of
+--   qubits, ancillas included, and their one right answer.
+brat :: FilePath -> TestTree
+brat compiler = testCase "BRAT programs that call QPP" $ withFolder $ \folder -> do
+  writeFile (folder </> "programs.brat") (showBrat library)
+  writeFile (folder </> "programs.hugr") (showLibrary library)
+  for_ [ ("teleport", 3, "000"), ("fourier", 3, "000"), ("inverse_fourier", 3, "101")
+       , ("ancillas", 5, "1110"), ("preparation", 2, "100") ] $ \(name, qubits, answer) -> do
+    (exit, hugr, errors) <- readProcessWithExitCode compiler
+      [ "--lib", folder, "--link", folder </> "programs.hugr", "--run", name, "--format", "program", "test/use_qpp.brat" ] ""
+    assertBool (hugr ++ errors) (exit == ExitSuccess)
+    counts <- selene ["200", "Quest", show (qubits :: Int)] hugr
+    assertEqual name ("200 " ++ answer ++ "\n") counts
+
+-- | A new folder for temporary files, which is removed at the end.
+withFolder :: (FilePath -> IO a) -> IO a
+withFolder = bracket create removePathForcibly
+  where
+    create = do
+      folder <- (\tmp pid -> tmp </> "qpp_test_" ++ show pid) <$> getTemporaryDirectory <*> getCurrentPid
+      folder <$ createDirectory folder
+
+-- | The program brat, if it can link the functions of another file.
+bratCompiler :: IO (Maybe FilePath)
+bratCompiler = findExecutable "brat" >>= \case
+  Nothing       -> pure Nothing
+  Just compiler -> do
+    (_, output, errors) <- readProcessWithExitCode compiler ["--help"] ""
+    pure (if "--link" `isInfixOf` (output ++ errors) then Just compiler else Nothing)
 
 malformed :: TestTree
 malformed = testGroup "Programs that are not well-formed"
@@ -557,15 +599,19 @@ main :: IO ()
 main = do
   installed <- isInstalled
   python    <- guppyPython
+  compiler  <- bratCompiler
   unless installed $
     putStrLn "Left out: the tests in Quantinuum's simulator. To install it: cabal run InstallEmulator"
   when (isNothing python) $
     putStrLn "Left out: the guppy programs. They need guppylang in python3, or in the Python that QPP_PYTHON names."
-  defaultMain (suite installed python)
+  unless (installed && isJust compiler) $
+    putStrLn "Left out: the BRAT programs. They need the simulator, and a brat with the option --link."
+  defaultMain (suite installed python compiler)
 
--- | The tests, given whether the simulator is installed, and a Python with guppy.
-suite :: Bool -> Maybe FilePath -> TestTree
-suite installed python = localOption (QuickCheckMaxSize 5) $ testGroup "HUGR backend" $
+-- | The tests, given whether the simulator is installed, a Python with guppy, and
+--   the BRAT compiler.
+suite :: Bool -> Maybe FilePath -> Maybe FilePath -> TestTree
+suite installed python compiler = localOption (QuickCheckMaxSize 5) $ testGroup "HUGR backend" $
   [ testGroup "toTket"
       [ testProperty "the same operator" $ \(RandomQOp _ op) -> sameOperator (QC.fromQOp op)
       , testProperty "the same operator, many controls and other axes" $ \(Hard op) -> sameOperator (QC.fromQOp op)
@@ -583,4 +629,4 @@ suite installed python = localOption (QuickCheckMaxSize 5) $ testGroup "HUGR bac
   , testGroup "Applications" [ testProperty (title a) $ once (rightAnswer a) | a <- applications ]
   , libraries
   , malformed
-  ] ++ [ emulation | installed ] ++ map guppy (toList python)
+  ] ++ [ emulation | installed ] ++ map guppy (toList python) ++ [ brat path | installed, path <- toList compiler ]

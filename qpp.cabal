@@ -443,6 +443,7 @@ test-suite HurgTest
   build-depends:
     containers,
     directory,
+    filepath,
     process
   main-is: HurgTest.hs
   other-modules: Generators, HurgApplications
