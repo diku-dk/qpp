@@ -19,7 +19,7 @@
 --   `value` say what a number is.
 module QPP.Complex.Exact.Radical
   ( Radical(..), times, re, im, count, isZero, value, root, reciprocal, leading
-  , showsRadical, rationals, content
+  , rationals, content
   ) where
 
 import Data.List (intercalate)
@@ -181,11 +181,11 @@ floorRoot n = until (\k -> k*k <= n) (\k -> (k + n `div` k) `div` 2) n
 
 -- | An expression that can be pasted back: @1/2 - 1/3*cosPi(1/8)*sqrt(3)@. A
 --   number that is not real is printed by its real and imaginary parts.
-showsRadical :: Int -> Radical -> ShowS
-showsRadical p z
-  | isZero y  = showsTerms p (terms x)
-  | otherwise = showParen (p > 6) (showsTerms 7 (terms x) . showString " :+ " . showsTerms 7 (terms y))
-  where (x, y) = (re z, im z)
+instance Show Radical where
+  showsPrec p z
+    | isZero y  = showsTerms p (terms x)
+    | otherwise = showParen (p > 6) (showsTerms 7 (terms x) . showString " :+ " . showsTerms 7 (terms y))
+    where (x, y) = (re z, im z)
 
 -- | A sum of products: each a rational number and its other factors. It is in
 --   parentheses where an operator of the precedence p needs them.

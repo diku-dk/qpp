@@ -20,8 +20,10 @@ import QPP.Algebra (HasAdjoint(..), HasQubits(..))
 import QPP.Complex.Exact.Radical
 import QPP.Cyclo (asRational, rational)
 
--- | The fraction u/d, with d > 0. The fields are strict, so that an operator on
---   the wrong number of qubits is an error where it is applied.
+-- | The fraction u/d, with d > 0. Only the type of the numerator varies: the
+--   denominator is always a number, also when u is a matrix. The fields are
+--   strict, so that an operator on the wrong number of qubits is an error where
+--   it is applied.
 data Fraction u = !u :/ !Radical
 
 infixl 7 :/

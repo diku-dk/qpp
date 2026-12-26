@@ -22,6 +22,7 @@ import qualified QPP.Semantics.Matrix as Double (CMat, SparseMat)
 import QPP.Semantics.Matrix.Generic
 import QPP.Syntax
 
+-- | A matrix of numbers over one number: the denominator is not a matrix.
 type CMat = Fraction (Matrix Radical)
 
 instance Module (Matrix Radical) where
@@ -76,12 +77,11 @@ instance Eq CMat where
 --   d or as √(d²), whichever is shorter: @divided by sqrt(30)@.
 instance Show CMat where
   show (u :/ d)
-    | d == 1    = numerator
-    | otherwise = numerator ++ "\ndivided by " ++ (if length square < length plain then square else plain)
+    | d == 1    = show u
+    | otherwise = show u ++ "\ndivided by " ++ (if length square < length plain then square else plain)
     where
-      numerator = show (mapEntries (:/ 1) u)
-      plain     = show (d :/ 1)
-      square    = "sqrt(" ++ show (d * d :/ 1) ++ ")"
+      plain  = show d
+      square = "sqrt(" ++ show (d * d) ++ ")"
 
 -- | Rounded entries one way, and the exact values of the `Double`s the other.
 --   An entry is divided by d as a rational number before it becomes a `Double`,

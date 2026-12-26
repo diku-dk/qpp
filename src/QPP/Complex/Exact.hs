@@ -175,9 +175,9 @@ instance Show RealT where
 --   (1 + √2)/(2 + √2) as @1/2*sqrt(2)@, but 1/(3 + 2cos(π/8)) as it is.
 instance Show ComplexT where
   showsPrec p (u :/ d)
-    | d == 1    = showsRadical p u
+    | d == 1    = showsPrec p u
     | otherwise = showString (minimumBy (comparing length) (writtenOut ++ [fraction]))
     where
-      writtenOut = [ showsRadical p (u * y) "" | Just y <- [reciprocal d] ]
-      fraction   = showParen (p > 7) (showsRadical 7 (times (1 / c) u) . showChar '/' . showsRadical 8 (times (1 / c) d)) ""
+      writtenOut = [ showsPrec p (u * y) "" | Just y <- [reciprocal d] ]
+      fraction   = showParen (p > 7) (showsPrec 7 (times (1 / c) u) . showChar '/' . showsPrec 8 (times (1 / c) d)) ""
       c          = content (rationals u ++ rationals d)
