@@ -7,8 +7,12 @@
 The new module `QPP.Hurg` writes a `Program` in the text format of HUGR, which
 Quantinuum's compiler Tket and simulator Selene read. `showHugr` gives the
 text. `toTket` rewrites a `QCirc` to the gates of Tket, with ancillas where
-they are needed. The README section "Quantinuum's machines and simulators" has
-an example and the rules of the translation.
+they are needed. `emulate`, from the new module `QPP.Hurg.Emulate`, runs a
+program in Selene and counts its outcomes. `cabal run InstallEmulator` installs
+Selene, which needs Python 3.10 or later. `showGuppy` writes programs as a Python module whose
+functions can be called from guppy, and `showLibrary` as a HUGR file with the
+same functions. The README section "Quantinuum's machines and simulators" has
+examples and the rules of the translation.
 
 ### Exact amplitudes, and numbers that come with the backend
 

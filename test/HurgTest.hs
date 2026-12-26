@@ -6,15 +6,16 @@
 --   with its own table of what Tket's operations are, and the probabilities of
 --   its results are compared with those of the QPP program.
 --
---   This needs none of Quantinuum's tools. If the environment variable
---   HUGR_PYTHON names a Python that has them, programs are also compiled and run
---   in their simulator, by @test/hurg.py@:
---
---   >  HUGR_PYTHON=/path/to/venv/bin/python cabal run HurgTest
+--   This needs none of Quantinuum's tools. If their emulator is installed, with
+--   @cabal run InstallEmulator@, programs are also compiled and run in it. If
+--   python3, or the Python that QPP_PYTHON names, has the package guppylang, guppy
+--   programs that call QPP are run too. The suite says which tests it leaves out.
 module Main where
 
 import QPP
 import QPP.Hurg
+import QPP.Hurg.Emulate
+import QPP.Hurg.Selene (isInstalled)
 import qualified QPP.QCirc as QC
 import qualified QPP.Semantics.Statevector as SV
 import QPP.Semantics.Matrix (CMat)
@@ -22,17 +23,18 @@ import Programs.QFT (qft)
 import Programs.QuantumAdder (addConstant, addRegister, phaseAdd)
 import Programs.RepeaterProtocol (repeater, teleport)
 
-import Control.Exception (ErrorCall, evaluate, finally, try)
+import Control.Exception (ErrorCall, evaluate, try)
+import Control.Monad (filterM, unless, when)
 import Data.Foldable (toList)
 import Data.List (foldl', isInfixOf, isPrefixOf, partition, sort, stripPrefix, tails)
 import qualified Data.Map.Strict as M
-import Data.Maybe (fromMaybe, isJust)
+import Data.Maybe (catMaybes, fromMaybe, isJust, isNothing, listToMaybe, mapMaybe)
 import qualified Data.Set as S
 import Numeric.LinearAlgebra (kronecker, norm_2)
-import System.Directory (getTemporaryDirectory, removeFile)
+import System.Directory (findExecutable)
 import System.Environment (lookupEnv)
-import System.IO (hClose, hPutStr, openTempFile)
-import System.Process (readProcess)
+import System.Exit (ExitCode(..))
+import System.Process (readProcessWithExitCode)
 
 import Test.Tasty
 import Test.Tasty.HUnit
@@ -151,7 +153,7 @@ data Node = Node String [String] [String] deriving Show
 --   the runs that this allows, the one here allocates each qubit as early as
 --   possible, so it needs the most qubits.
 readNodes :: String -> [Node]
-readNodes text = go S.empty S.empty (allocations ++ others)
+readNodes text = go (S.fromList (fst (readLinks text))) S.empty (allocations ++ others)
   where
     (allocations, others) = partition isAllocation
       [ parse rest | line <- lines text, Just rest <- [stripPrefix "    ((" line] ]
@@ -172,9 +174,17 @@ readNodes text = go S.empty S.empty (allocations ++ others)
                   keys       = [ takeWhile (/= ')') rest | t <- tails s3, Just rest <- [stripPrefix "core.order_hint.key " t] ]
               in (Node name (words ins) (words outs), keys)
 
--- | The number of qubits that the text says it needs.
-expectedQubits :: String -> Int
-expectedQubits text = read (takeWhile (/= '"') (snd (splitAtText "expected_qubits\" \"" text)))
+-- | The names of the inputs and of the outputs of the function in a HUGR text.
+readLinks :: String -> ([String], [String])
+readLinks text = head
+  [ (words ins, words outs) | line <- lines text, Just rest <- [stripPrefix "  (dfg [" line]
+  , let (ins, more) = splitAtText "] [" rest, let (outs, _) = splitAtText "]" more ]
+
+-- | The number of qubits that the text says it needs, if it does.
+expectedQubits :: String -> Maybe Int
+expectedQubits text = case [ rest | t <- tails text, Just rest <- [stripPrefix "expected_qubits\" \"" t] ] of
+  number : _ -> Just (read (takeWhile (/= '"') number))
+  []         -> Nothing
 
 splitAtText :: String -> String -> (String, String)
 splitAtText end = go
@@ -211,17 +221,24 @@ data Reader = Reader
   { qubitOf :: M.Map String Nat, angleOf :: M.Map String Rational, bitOf :: M.Map String Int
   , allocated :: Nat, steps :: [Nat -> Step], measured :: Int, results :: [(String, Int)] }
 
--- | The program in a HUGR text, on qubits that are never reused, and for each
---   result its name and the number of its measurement. A qubit that is used
---   twice, or not freed, is an error.
-readHugr :: String -> (Program, [(String, Int)])
+-- | The function in a HUGR text: a program on qubits that are never reused. The
+--   first ones are its inputs, and the others start as |0⟩. A bit is the number
+--   of its measurement, for the results by name and for the outputs.
+data Callable = Callable
+  { qubits :: Nat, body :: Program, reported :: M.Map String Int, bitsOut :: [Int], qubitsOut :: [Nat] }
+
+-- | A qubit that is used twice, or neither freed nor returned, is an error.
+readHugr :: String -> Callable
 readHugr text
-  | not (M.null (qubitOf end)) = error ("qubits not freed: " ++ show (M.keys (qubitOf end)))
-  | most > expectedQubits text = error (show most ++ " qubits at a time, and not " ++ show (expectedQubits text))
-  | otherwise = (Initialize [0 .. n-1] (replicate n 0) : reverse (map ($ n) (steps end)), results end)
+  | not (null left) = error ("qubits not freed: " ++ show left)
+  | Just expected <- expectedQubits text, most > expected = error (show most ++ " qubits at a time, and not " ++ show expected)
+  | otherwise = Callable n (reverse (map ($ n) (steps end))) (M.fromList (results end))
+                         (mapMaybe (`M.lookup` bitOf end) returned) (mapMaybe (`M.lookup` qubitOf end) returned)
   where
-    states = scanl run (Reader M.empty M.empty M.empty 0 [] 0 []) (readNodes text)
+    (given, returned) = readLinks text
+    states = scanl run (Reader (M.fromList (zip given [0 ..])) M.empty M.empty (length given) [] 0 []) (readNodes text)
     end    = last states
+    left   = filter (`notElem` returned) (M.keys (qubitOf end))
     most   = maximum (map (M.size . qubitOf) states)
     n      = max 1 (allocated end)
 
@@ -272,16 +289,30 @@ probabilities n prog =
 --   outcomes, where @c[i]@ is @outcomes !! i@.
 sameResults :: Program -> Property
 sameResults prog = counterexample (showProgram prog ++ "\n" ++ text) $
-    counterexample (show expected ++ "\n" ++ show actual) $
-      M.keysSet expected == M.keysSet actual
-        .&&. conjoin [ abs (p - actual M.! os) < 1e-6 | (os, p) <- M.toList expected ]
+    probabilities (prog_qubits prog) prog `sameAs` M.mapKeysWith (+) register (probabilities (qubits main') (body main'))
   where
     text              = showHugr prog
-    (program, named)  = readHugr text
-    expected          = probabilities (prog_qubits prog) prog
-    actual            = M.mapKeysWith (+) register (probabilities (prog_qubits program) program)
-    register outcomes = [ reverse outcomes !! (M.fromList named M.! ("c[" ++ show i ++ "]"))
-                        | i <- [0 .. length named - 1] ]
+    main'             = readHugr text
+    register outcomes = [ reverse outcomes !! (reported main' M.! ("c[" ++ show i ++ "]")) | i <- [0 .. M.size (reported main') - 1] ]
+
+sameAs :: M.Map Outcomes Double -> M.Map Outcomes Double -> Property
+sameAs expected actual = counterexample (show expected ++ "\n" ++ show actual) $
+  M.keysSet expected == M.keysSet actual
+    .&&. conjoin [ abs (p - actual M.! os) < 1e-6 | (os, p) <- M.toList expected ]
+
+-- | As a function of a library, a program does the same as in QPP to the state
+--   that u prepares. The operator v makes phases visible in the last outcomes.
+sameFunction :: Program -> QOp -> QOp -> Property
+sameFunction prog u v = counterexample text $
+    probabilities n ([Unitary u] ++ prog ++ [Unitary v, Measure [0 .. n-1]])
+      `sameAs` M.mapKeysWith (+) returned (probabilities (qubits f)
+        ([on [0 .. n-1] u] ++ body f ++ [on (qubitsOut f) v, Measure (qubitsOut f)]))
+  where
+    n       = op_qubits u
+    text    = showLibrary [("f", prog)]
+    f       = readHugr text
+    on ws g = Unitary (QC.toQOp (QC.QCirc (qubits f) [QC.Gate g ws]))
+    returned outcomes = let (final, earlier) = splitAt n outcomes in final ++ [ reverse earlier !! b | b <- bitsOut f ]
 
 -- | The program and its HUGR text give the answer of the theory.
 rightAnswer :: Application -> Property
@@ -389,7 +420,7 @@ fixedPrograms = testGroup "Fixed programs"
       , "  (meta (compat.meta_json \"tket.hint.expected_qubits\" \"2\"))"
       , "  (dfg [] [] (signature (core.fn [] []))"
       , "    (meta (core.order_hint.output_key 0))"
-      , "    (meta (core.order_hint.order 14 0))"
+      , "    (meta (core.order_hint.order 18 0))"
       , "    (meta (core.order_hint.order 19 0))"
       , "    ((tket.quantum.QAlloc) [] [%1] (signature (core.fn [] [prelude.qubit])))"
       , "    ((tket.quantum.H) [%1] [%3] (signature (core.fn [prelude.qubit] [prelude.qubit])))"
@@ -397,10 +428,10 @@ fixedPrograms = testGroup "Fixed programs"
       , "    ((tket.quantum.CX) [%3 %5] [%7 %8] (signature (core.fn [prelude.qubit prelude.qubit] [prelude.qubit prelude.qubit])))"
       , "    ((tket.quantum.MeasureFree) [%8] [%11] (signature (core.fn [prelude.qubit] [tket.measurement.Measurement])))"
       , "    ((tket.measurement.Read) [%11] [%10] (signature (core.fn [tket.measurement.Measurement] [(core.adt [[] []])])))"
-      , "    ((tket.result.result_bool \"c[1]\") [%10] [] (signature (core.fn [(core.adt [[] []])] [])) (meta (core.order_hint.key 14)))"
-      , "    ((tket.quantum.MeasureFree) [%7] [%16] (signature (core.fn [prelude.qubit] [tket.measurement.Measurement])))"
-      , "    ((tket.measurement.Read) [%16] [%15] (signature (core.fn [tket.measurement.Measurement] [(core.adt [[] []])])))"
-      , "    ((tket.result.result_bool \"c[0]\") [%15] [] (signature (core.fn [(core.adt [[] []])] [])) (meta (core.order_hint.key 19)))"
+      , "    ((tket.quantum.MeasureFree) [%7] [%15] (signature (core.fn [prelude.qubit] [tket.measurement.Measurement])))"
+      , "    ((tket.measurement.Read) [%15] [%14] (signature (core.fn [tket.measurement.Measurement] [(core.adt [[] []])])))"
+      , "    ((tket.result.result_bool \"c[0]\") [%14] [] (signature (core.fn [(core.adt [[] []])] [])) (meta (core.order_hint.key 18)))"
+      , "    ((tket.result.result_bool \"c[1]\") [%10] [] (signature (core.fn [(core.adt [[] []])] [])) (meta (core.order_hint.key 19)))"
       , "  ))"
       ]
   , testGroup "the results of evalProg" [ testProperty name $ once (sameResults prog) | (name, prog) <- examples ]
@@ -416,6 +447,65 @@ fixedPrograms = testGroup "Fixed programs"
   ]
   where operations prog = sort [ op | Node name _ _ <- readNodes (showHugr prog)
                                     , Just op <- [stripPrefix "tket.quantum." name] ]
+
+-- | The programs that @test/use_guppy.py@ calls. The last one has no steps, and
+--   its name is a keyword of HUGR.
+library :: [(String, Program)]
+library =
+  [ ("bell_measure", [Unitary (Id 1 ⊗ (C X ∘ (H ⊗ I))), Unitary ((H ⊗ Id 2) ∘ (C X ⊗ I)), Measure [0,1]])
+  , ("qft3", [Unitary (qft 3)])
+  , ("iqft3", [Unitary (adj (qft 3))])
+  , ("ccch", [Unitary (C (C (C H)))])
+  , ("prepared", [Initialize [0,1] [1,0], Measure [0], Unitary (X ⊗ I)])
+  , ("mod", []) ]
+
+libraries :: TestTree
+libraries = testGroup "Libraries"
+  [ testProperty "a function does what its program does" $ \(RandomProgram prog) ->
+      let n = prog_qubits prog in
+      forAllShow (genQOpAt n 2) showOp $ \u -> forAllShow (genQOpAt n 2) showOp $ \v ->
+        sameFunction (Unitary (Id n) : init prog) u v
+  , testCase "the declarations for guppy" $
+      [ line | line <- lines (showGuppy library), any (`isPrefixOf` line) ["@link_name", "def ", "# "] ] @?=
+        [ "@link_name(\"qpp.bell_measure\")", "def bell_measure(q0: qubit, q1: qubit, q2: qubit) -> tuple[bool, bool]: ..."
+        , "@link_name(\"qpp.qft3\")", "def qft3(q0: qubit, q1: qubit, q2: qubit) -> None: ..."
+        , "@link_name(\"qpp.iqft3\")", "def iqft3(q0: qubit, q1: qubit, q2: qubit) -> None: ..."
+        , "# Ancillas, while it runs: 1", "@link_name(\"qpp.ccch\")", "def ccch(q0: qubit, q1: qubit, q2: qubit, q3: qubit) -> None: ..."
+        , "@link_name(\"qpp.prepared\")", "def prepared(q0: qubit, q1: qubit) -> bool: ..."
+        , "@link_name(\"qpp.mod\")", "def mod() -> None: ..." ]
+  , testCase "the names of the functions" $
+      [ words line !! 2 | line <- lines (showLibrary library), "(define-func" `isPrefixOf` line ]
+        @?= [ "qpp." ++ name | (name, _) <- library ]
+  , testCase "each function occurs once, with its own nodes" $
+      [ line | line <- lines (showLibrary library), "(define-func" `isPrefixOf` line || "    ((" `isPrefixOf` line ]
+        @?= concat [ [ line | line <- lines (showLibrary [f]), "(define-func" `isPrefixOf` line || "    ((" `isPrefixOf` line ] | f <- library ]
+  , refused "a name that is used twice" [("f", bell), ("f", bell)]
+  , refused "a name that Python does not accept" [("2f", bell)]
+  , refused "a keyword of Python" [("not", bell)]
+  , refused "a name that the module for guppy uses itself" [("library", bell)]
+  ]
+  where
+    refused name progs = testCase name $
+      (try (evaluate (length (showLibrary progs))) :: IO (Either ErrorCall Int)) >>= \case
+        Left e  -> assertBool (show e) ("not a name" `isInfixOf` show e)
+        Right _ -> assertFailure "accepted"
+
+-- | Guppy programs that call the functions of `library`.
+guppy :: FilePath -> TestTree
+guppy python = testCase "guppy programs that call QPP" $ do
+  (exit, output, errors) <- readProcessWithExitCode python ["test/use_guppy.py"] (showGuppy library)
+  assertBool (output ++ errors) (exit == ExitSuccess)
+
+-- | The first of QPP_PYTHON and python3 that has the package guppylang.
+guppyPython :: IO (Maybe FilePath)
+guppyPython = do
+  chosen  <- lookupEnv "QPP_PYTHON"
+  pythons <- catMaybes <$> traverse findExecutable (toList chosen ++ ["python3"])
+  listToMaybe <$> filterM hasGuppy pythons
+  where
+    hasGuppy python = do
+      (exit, _, _) <- readProcessWithExitCode python ["-c", "import guppylang"] ""
+      pure (exit == ExitSuccess)
 
 malformed :: TestTree
 malformed = testGroup "Programs that are not well-formed"
@@ -437,37 +527,45 @@ malformed = testGroup "Programs that are not well-formed"
 -- | Each outcome occurs about as often as the answer says: within five standard
 --   deviations, and five shots for the rare ones. An outcome of probability
 --   zero never occurs.
-simulated :: FilePath -> String -> Int -> Application -> Property
-simulated python name shots (Application _ prog expected) = counterexample (showProgram prog) $ ioProperty $ do
-  directory <- getTemporaryDirectory
-  (path, file) <- openTempFile directory "program.hugr"
-  hPutStr file (showHugr prog) >> hClose file
-  output <- readProcess python ["test/hurg.py", path, show shots, name] "" `finally` removeFile path
-  let counts = latest expected $ M.fromList
-        [ (map (\c -> if c == '1' then 1 else 0) bits, read count) | count : more <- map words (lines output), let bits = concat more ]
-      close os p = let mean = p * fromIntegral shots
+simulated :: Simulator -> Int -> Application -> Property
+simulated simulator shots (Application _ prog expected) = counterexample (showProgram prog) $ ioProperty $ do
+  counts <- latest expected <$> emulateWith simulator shots prog
+  let close os p = let mean = p * fromIntegral shots
                    in abs (fromIntegral (M.findWithDefault 0 os counts) - mean) <= 5 * sqrt mean + 5
   pure $ counterexample (show expected ++ "\n" ++ show counts) $
     M.keysSet counts `S.isSubsetOf` M.keysSet (M.filter (> 1e-9) expected) .&&. sum counts == shots
       .&&. conjoin [ close os p | (os, p) <- M.toList expected ]
 
 -- | The simulator gives the results of `evalProg`, for all measurements.
-simulatedAsQPP :: FilePath -> Program -> Property
-simulatedAsQPP python prog =
-  simulated python "Quest" 2000 (Application "" prog (probabilities (prog_qubits prog) prog))
+simulatedAsQPP :: Program -> Property
+simulatedAsQPP prog = simulated Quest 2000 (Application "" prog (probabilities (prog_qubits prog) prog))
 
-simulator :: FilePath -> TestTree
-simulator python = localOption (QuickCheckTests 25) $ testGroup "Quantinuum's simulator" $
-  [ testProperty "random programs" $ \(RandomProgram prog) -> simulatedAsQPP python prog
-  , testProperty "many controls and other axes" $ \(Hard op) -> op_qubits op > 0 ==> simulatedAsQPP python (turned op) ]
-  ++ [ testProperty name $ once (simulatedAsQPP python prog) | (name, prog) <- examples ]
-  ++ [ testGroup "applications" [ testProperty (title a) $ once (simulated python "Quest" 2000 a) | a <- applications ]
-     , testGroup "large" [ testProperty (title a) $ once (simulated python "Quest" 100 a) | a <- large ]
-     , testGroup "large Clifford circuits" [ testProperty (title a) $ once (simulated python "Stim" 2000 a) | a <- largeClifford ] ]
+emulation :: TestTree
+emulation = localOption (QuickCheckTests 25) $ testGroup "Quantinuum's simulator" $
+  [ testProperty "random programs" $ \(RandomProgram prog) -> simulatedAsQPP prog
+  , testProperty "many controls and other axes" $ \(Hard op) -> op_qubits op > 0 ==> simulatedAsQPP (turned op)
+  , testCase "a program that is not well-formed" $
+      (try (emulate 1 [Unitary (X ∘ C X)]) :: IO (Either ErrorCall (M.Map Outcomes Int))) >>= \case
+        Left e  -> assertBool (show e) ("ArityMismatch" `isInfixOf` show e)
+        Right _ -> assertFailure "accepted" ]
+  ++ [ testProperty name $ once (simulatedAsQPP prog) | (name, prog) <- examples ]
+  ++ [ testGroup "applications" [ testProperty (title a) $ once (simulated Quest 2000 a) | a <- applications ]
+     , testGroup "large" [ testProperty (title a) $ once (simulated Quest 100 a) | a <- large ]
+     , testGroup "large Clifford circuits" [ testProperty (title a) $ once (simulated Stim 2000 a) | a <- largeClifford ] ]
 
 main :: IO ()
-main = lookupEnv "HUGR_PYTHON" >>= \python ->
-  defaultMain $ localOption (QuickCheckMaxSize 5) $ testGroup "HUGR backend" $
+main = do
+  installed <- isInstalled
+  python    <- guppyPython
+  unless installed $
+    putStrLn "Left out: the tests in Quantinuum's simulator. To install it: cabal run InstallEmulator"
+  when (isNothing python) $
+    putStrLn "Left out: the guppy programs. They need guppylang in python3, or in the Python that QPP_PYTHON names."
+  defaultMain (suite installed python)
+
+-- | The tests, given whether the simulator is installed, and a Python with guppy.
+suite :: Bool -> Maybe FilePath -> TestTree
+suite installed python = localOption (QuickCheckMaxSize 5) $ testGroup "HUGR backend" $
   [ testGroup "toTket"
       [ testProperty "the same operator" $ \(RandomQOp _ op) -> sameOperator (QC.fromQOp op)
       , testProperty "the same operator, many controls and other axes" $ \(Hard op) -> sameOperator (QC.fromQOp op)
@@ -483,5 +581,6 @@ main = lookupEnv "HUGR_PYTHON" >>= \python ->
   , testProperty "showHugr has the results of evalProg" $ \(RandomProgram prog) -> sameResults prog
   , fixedPrograms
   , testGroup "Applications" [ testProperty (title a) $ once (rightAnswer a) | a <- applications ]
+  , libraries
   , malformed
-  ] ++ map simulator (toList python)
+  ] ++ [ emulation | installed ] ++ map guppy (toList python)

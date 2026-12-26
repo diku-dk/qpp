@@ -10,6 +10,8 @@ category:        Math
 build-type:      Simple
 extra-doc-files: CHANGELOG.md, latex/operator-diagrams.tex
 data-files: latex/qpp-tikz.sty
+-- Compiled into QPP.Hurg.Selene:
+extra-source-files: python/emulator.py
 
 flag warnings
     description: Build with -Wall. Off by default so that student GHCi sessions and
@@ -57,6 +59,9 @@ library
       QPP.QCirc.Rewrite
       -- Programs in HUGR's text format, for Quantinuum's tools:
       QPP.Hurg
+      -- Running them in Quantinuum's emulator, and how that is installed:
+      QPP.Hurg.Emulate
+      QPP.Hurg.Selene
       -- Symbolic well-formedness and rotation-axis checks:
       QPP.TypeCheck
       -- QOp program transformations for optimization and analysis:
@@ -116,6 +121,12 @@ library
         pqueue,
         poly,
         semirings,
+        -- QPP.Hurg.Selene installs Python packages, and runs a script that is
+        -- part of the module:
+        directory,
+        filepath,
+        process,
+        template-haskell,
         -- random is not used by the library itself; it is here so that
         -- `cabal repl lib:qpp` and the lecture-note listings can import
         -- System.Random without a --build-depends flag.
@@ -135,6 +146,14 @@ common exercises-common
 executable NoCloning
   import: exercises-common
   main-is: NoCloning.hs
+
+executable InstallEmulator
+  import: exercises-common
+  main-is: InstallEmulator.hs
+
+executable Emulation
+  import: exercises-common
+  main-is: Emulation.hs
 
 executable QFTSyntax
   import: exercises-common

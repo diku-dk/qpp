@@ -25,12 +25,16 @@
 --
 --   A program that is not well-formed is an error. This includes a rotation
 --   axis that `typeCheck` cannot prove Hermitian.
-module QPP.Hurg (showHugr, toTket, tketGate) where
+--
+--   `showLibrary` writes programs as functions that programs in other languages
+--   can call. `showGuppy` writes the same as a Python module for guppy.
+module QPP.Hurg (showHugr, showLibrary, showGuppy, toTket, tketGate) where
 
-import Control.Monad (when, zipWithM_)
+import Control.Monad (when, zipWithM, zipWithM_)
 import Control.Monad.RWS.Strict (RWS, evalRWS, gets, modify, state, tell)
+import Data.Char (isAlphaNum, isAscii, isDigit)
 import Data.Foldable (for_, toList)
-import Data.List (nub, sort)
+import Data.List (intercalate, nub, sort, (\\))
 import qualified Data.Map.Strict as M
 import Data.Maybe (isJust, mapMaybe)
 import qualified Data.Set as S
@@ -262,20 +266,19 @@ programActions prog = concatMap step prog
         | length ks == length vs -> zipWith Prepare ks vs
         | otherwise -> bad (show (length vs) ++ " values for " ++ show (length ks) ++ " qubits")
       Measure ks -> map Read (reverse ks)     -- in the order of `evalProg`
-    bad message = error ("QPP.Hurg.showHugr: " ++ message)
+    bad message = error ("QPP.Hurg: " ++ message)
 
--- | What follows an action: the wires whose states still matter, and the
---   number of measurements.
-data Later = Later { needed :: S.Set Wire, measurements :: Int }
+usedWires :: [Action] -> S.Set Wire
+usedWires = S.fromList . concatMap actionWires
 
--- | For each action, what follows it.
-laterThan :: [Action] -> [Later]
-laterThan = drop 1 . scanr before (Later S.empty 0)
+-- | The wires whose states matter: before each action, and at the end the given ones.
+neededWires :: S.Set Wire -> [Action] -> [S.Set Wire]
+neededWires = scanr before
   where
-    before action (Later ws m) = case action of
-      Apply gate  -> Later (foldr S.insert ws (gateWires gate)) m
-      Prepare w _ -> Later (S.delete w ws) m
-      Read w      -> Later (S.insert w ws) (m + 1)
+    before action ws = case action of
+      Apply gate  -> foldr S.insert ws (gateWires gate)
+      Prepare w _ -> S.delete w ws
+      Read w      -> S.insert w ws
 
 --------------------------------------------------------------------------------
 -- Writing HUGR
@@ -283,23 +286,105 @@ laterThan = drop 1 . scanr before (Later S.empty 0)
 
 -- | A program in HUGR's text format. It starts at the function "main".
 showHugr :: Program -> String
-showHugr prog = "HUGRiHJv)@[]" ++ unlines     -- text, not compressed, no extensions defined
-  ( [ "(hugr 0)", "", "(mod)", ""
-    , "(define-func private _main (core.fn [] [])"
-    , "  (meta (core.title \"main\"))"
-    , "  (meta core.entrypoint)"
-    , "  (meta (compat.meta_json \"tket.hint.expected_qubits\" " ++ show (show width) ++ "))"
-    , "  (dfg [] [] (signature (core.fn [] []))"
-    , "    (meta (core.order_hint.output_key " ++ show end ++ "))" ]
-    ++ [ "    (meta (core.order_hint.order " ++ show a ++ " " ++ show b ++ "))" | (a, b) <- orders ]
-    ++ [ "    " ++ showNode (key n `S.member` ordered) n | n <- nodes ]
-    ++ ["  ))"] )
+showHugr prog = showModule [showFunction "private _main" metadata [] body]
   where
-    actions = programActions prog
-    width   = S.size (S.fromList (concatMap actionWires actions))
+    actions  = programActions prog
+    metadata = [ "(core.title \"main\")", "core.entrypoint"
+               , "(compat.meta_json \"tket.hint.expected_qubits\" " ++ show (show (S.size (usedWires actions))) ++ ")" ]
+    body     = [] <$ (performAll S.empty actions >>= zipWithM_ report [0 ..])
+
+-- | Programs in HUGR's text format, as functions that other programs can call.
+--   A function takes the qubits of its program, in any state. It returns the
+--   outcomes, in the order of `evalProg`, followed by the qubits. The program
+--   with the name f is the function qpp.f.
+showLibrary :: [(String, Program)] -> String
+showLibrary progs = showModule
+  [ showFunction ("public " ++ hugrName name) [][ Link ("%q" ++ show w) qubitType | w <- wires ] body
+  | (name, prog) <- withNames progs
+  , let wires = [0 .. prog_qubits prog - 1]
+        body  = (++) <$> performAll (S.fromList wires) (programActions prog) <*> traverse qubit wires ]
+
+-- | Programs as a Python module, with a function for guppy for each of them:
+--
+--   >  writeFile "qft.py" $ showGuppy [("qft3", [Unitary (qft 3)])]
+--
+--   A guppy program imports the functions, and is compiled together with
+--   @library@, which contains their definitions:
+--
+--   >  from qft import qft3, library
+--   >  ...
+--   >  main.emulator(n_qubits=3, libs=[library])
+showGuppy :: [(String, Program)] -> String
+showGuppy progs = unlines $
+  [ "\"\"\"Quantum programs written by QPP, as functions for guppy."
+  , ""
+  , "A guppy program that calls them is compiled together with their definitions:"
+  , ""
+  , "    main.emulator(n_qubits=..., libs=[library])"
+  , "\"\"\""
+  , "import tket_exts"
+  , "from guppylang import guppy"
+  , "from guppylang.library import link_name"
+  , "from guppylang.std.quantum import qubit"
+  , "from hugr.package import Package" ]
+  ++ concat [ declaration name (prog_qubits prog) (programActions prog) | (name, prog) <- progs ]
+  ++ [ "", "", "library = Package(Package.from_str(r'''" ++ showLibrary progs ++ "''').modules,"
+     , "                  [tket_exts.quantum(), tket_exts.rotation(), tket_exts.measurement()])" ]
+  where
+    declaration name n actions =
+      [ "", "" ]
+      ++ [ "# Ancillas, while it runs: " ++ show ancillas | ancillas > 0 ]
+      ++ [ "@guppy.declare"
+         , "@link_name(\"" ++ hugrName name ++ "\")"
+         , "def " ++ name ++ "(" ++ commas [ "q" ++ show w ++ ": qubit" | w <- [0 .. n-1] ] ++ ") -> " ++ result ++ ": ..." ]
+      where
+        ancillas = S.size (S.filter (>= n) (usedWires actions))
+        result   = case [ "bool" | Read _ <- actions ] of
+          []     -> "None"
+          [bool] -> bool
+          bools  -> "tuple[" ++ commas bools ++ "]"
+    commas = intercalate ", "
+
+-- | With this prefix, no name is a keyword of HUGR or a function of another tool.
+hugrName :: String -> String
+hugrName name = "qpp." ++ name
+
+-- | Programs with names that Python accepts, and that are all different.
+withNames :: [(String, Program)] -> [(String, Program)]
+withNames progs = case filter (not . valid) names ++ (names \\ nub names) of
+  []       -> progs
+  name : _ -> error ("QPP.Hurg: not a name for a function, or used twice: " ++ show name)
+  where
+    names      = map fst progs
+    valid name = not (null name) && all letter name && not (isDigit (head name)) && name `notElem` reserved
+    letter c   = isAscii c && isAlphaNum c || c == '_'
+
+-- | Python's keywords, and the names that the module of `showGuppy` uses itself.
+reserved :: [String]
+reserved = words
+  "False None True and as assert async await break class continue def del elif \
+  \else except finally for from global if import in is lambda nonlocal not or \
+  \pass raise return try while with yield \
+  \library tket_exts guppy link_name qubit Package bool tuple"
+
+showModule :: [[String]] -> String
+showModule functions = "HUGRiHJv)@[]"      -- text, not compressed, no extensions defined
+  ++ unlines (["(hugr 0)", "", "(mod)"] ++ concatMap ("" :) functions)
+
+-- | A function, from its name, its metadata, its inputs, and what writes its
+--   nodes and gives its outputs. The inputs are the qubits of the first wires.
+showFunction :: String -> [String] -> [Link] -> Build [Link] -> [String]
+showFunction name metadata ins body =
+  [ "(define-func " ++ name ++ " " ++ functionType ins outs ]
+  ++ [ "  (meta " ++ m ++ ")" | m <- metadata ]
+  ++ [ "  (dfg " ++ row linkName ins ++ " " ++ row linkName outs ++ " (signature " ++ functionType ins outs ++ ")"
+     , "    (meta (core.order_hint.output_key " ++ show end ++ "))" ]
+  ++ [ "    (meta (core.order_hint.order " ++ show a ++ " " ++ show b ++ "))" | (a, b) <- orders ]
+  ++ [ "    " ++ showNode (key n `S.member` ordered) n | n <- nodes ]
+  ++ [ "  ))" ]
+  where
     ordered = S.fromList (concat [ [a, b] | (a, b) <- orders ])
-    ((), (nodes, orders)) =
-      evalRWS (zipWithM_ perform actions (laterThan actions)) () (Held M.empty (end + 1))
+    (outs, (nodes, orders)) = evalRWS body () (Held (M.fromList (zip [0 ..] (map Qubit ins))) (end + 1))
 
 -- | An operation with its inputs and outputs. The key is its name in orders.
 data Node = Node { key :: Int, operation :: String, inputs, outputs :: [Link] }
@@ -314,9 +399,14 @@ end = 0
 showNode :: Bool -> Node -> String
 showNode withKey n =
   "((" ++ operation n ++ ") " ++ row linkName (inputs n) ++ " " ++ row linkName (outputs n)
-    ++ " (signature (core.fn " ++ row linkType (inputs n) ++ " " ++ row linkType (outputs n) ++ "))"
+    ++ " (signature " ++ functionType (inputs n) (outputs n) ++ ")"
     ++ (if withKey then " (meta (core.order_hint.key " ++ show (key n) ++ "))" else "") ++ ")"
-  where row f ls = "[" ++ unwords (map f ls) ++ "]"
+
+functionType :: [Link] -> [Link] -> String
+functionType ins outs = "(core.fn " ++ row linkType ins ++ " " ++ row linkType outs ++ ")"
+
+row :: (Link -> String) -> [Link] -> String
+row f ls = "[" ++ unwords (map f ls) ++ "]"
 
 -- | What a wire holds: a qubit, or nothing since the node with the given key
 --   freed its last one. A wire without a qubit is in the state |0⟩.
@@ -329,21 +419,34 @@ data Held = Held { slots :: M.Map Wire Slot, unused :: Int }
 --   from orders, HUGR only runs a node after those that it gets its inputs from.
 type Build = RWS () ([Node], [(Int, Int)]) Held
 
-perform :: Action -> Later -> Build ()
-perform action later = do
-  case action of
-    Apply (Gate (Phase _) _)     -> pure ()
-    Apply (Gate (Permute ks) ws) -> permute (zip ws (map (ws !!) ks))
-    Apply (Gate g ws)            -> for_ (tketGate g) $ \(name, angle) -> do
+-- | Perform actions and return the measured bits, latest first. At the end, the
+--   wires in @kept@ still have their states, and no other wire has a qubit.
+performAll :: S.Set Wire -> [Action] -> Build [Link]
+performAll kept actions = do
+  given <- gets (M.keysSet . slots)
+  for_ (given `S.difference` first) free
+  reverse . concat <$> zipWithM perform actions later
+  where (first, later) = (head needed, drop 1 needed)
+        needed         = neededWires kept actions
+
+-- | Perform an action, and return the bit if it is a measurement. The states of
+--   the wires in @needed@ matter after it.
+perform :: Action -> S.Set Wire -> Build [Link]
+perform action needed = do
+  bits <- case action of
+    Apply (Gate (Phase _) _)     -> pure []
+    Apply (Gate (Permute ks) ws) -> [] <$ permute (zip ws (map (ws !!) ks))
+    Apply (Gate g ws)            -> [] <$ for_ (tketGate g) (\(name, angle) -> do
       a <- traverse constant angle
-      quantum name ws (toList a) []
+      quantum name ws (toList a) [])
     -- The last qubit of w was freed after its last use, so w is in the state |0⟩.
-    Prepare w v -> when (v == 1) (quantum "X" [w] [] [])
+    Prepare w v -> [] <$ when (v == 1) (quantum "X" [w] [] [])
     Read w -> do
       b <- fresh boolType
-      if w `S.member` needed later then quantum "Measure" [w] [] [b] else measureFree w b
-      report (measurements later) b
-  for_ (S.fromList (actionWires action) `S.difference` needed later) free
+      if w `S.member` needed then quantum "Measure" [w] [] [b] else measureFree w b
+      pure [b]
+  for_ (S.fromList (actionWires action) `S.difference` needed) free
+  pure bits
 
 -- | Apply an operation of Tket to the qubits of some wires. Its inputs and
 --   outputs are those qubits, followed by the given links.

@@ -649,23 +649,93 @@ main :: IO ()
 main = writeFile "bell.hugr" $ showHugr [Unitary (C X ∘ (H ⊗ I)), Measure [0,1]]
 ```
 
-The Python package `selene-sim` simulates the file:
+`QPP.Hurg.Emulate` runs a program in Quantinuum's emulator Selene, without
+noise, and counts how often each list of outcomes occurs. Install the emulator
+once:
 
-```python
-from selene_sim import Quest, build
-
-for shot in build(open("bell.hugr", "rb").read()).run_shots(Quest(), n_qubits=2, n_shots=5):
-    print(dict(shot))          # {'c[1]': 0, 'c[0]': 0} or {'c[1]': 1, 'c[0]': 1}
+```
+cabal run InstallEmulator
 ```
 
-`python test/hurg.py bell.hugr 1000` does this for 1000 shots, counts the
-results, and allocates as many qubits as the program needs.
+Then `emulate` runs a program the given number of times:
+
+```haskell
+import QPP
+import QPP.Hurg.Emulate
+
+main :: IO ()
+main = emulate 1000 [Unitary (C X ∘ (H ⊗ I)), Measure [0,1]] >>= print
+-- fromList [([0,0],493),([1,1],507)]
+```
+
+This is `exercises/Emulation.hs`. Run it with `cabal run Emulation`, or open it
+in GHCi with `cabal repl Emulation`. For a program of your own, add a file and
+an `executable` entry in `qpp.cabal` like those of `Emulation`.
+
+The installation needs an internet connection and Python 3.10 or later, on Linux,
+macOS 15 or later, or Windows. On Debian and Ubuntu, install the package
+`python3-venv` first. It uses the Python that is found as `python3`. To use
+another one, name it in the variable `QPP_PYTHON`:
+
+```
+QPP_PYTHON=/path/to/python3.12 cabal run InstallEmulator
+```
+
+In PowerShell, first set it with `$env:QPP_PYTHON = "C:\path\to\python.exe"`.
+After the installation, the variable is not needed. But if it names a Python that
+already has the right versions of Quantinuum's packages, nothing is installed, and
+`emulate` uses that Python whenever the variable is set.
+
+All files are in the folder `.cache/qpp` of your home folder, and take 900 MB. To
+remove the emulator, delete this folder.
+
+The random seed is fixed, so the same call gives the same counts. `emulate`
+stores the state vector. `emulateWith Stim` takes many more qubits, but only
+Clifford gates. For a file from `showHugr`,
+`~/.cache/qpp/selene/bin/python python/emulator.py run 1000 Quest < bell.hugr`
+prints the same counts.
 
 The written program does what `evalProg` does from the state |0…0⟩. The result
 `c[i]` is `outcomes !! i`, so the register `c`, read from left to right, is the
 list of outcomes. A program without a `Measure` has no results. Global phases
 are left out, and `Permute` takes no gate, because the wires exchange their
 qubits. A program that `typeCheck` rejects is an error.
+
+Programs can also be called from Quantinuum's language guppy. `showGuppy` writes
+them as a Python module with one function for each:
+
+```haskell
+main = writeFile "programs.py" $ showGuppy
+  [ ("qft3", [Unitary (qft 3)])
+  , ("bell_measure", [Unitary ((H ⊗ I) ∘ C X), Measure [0,1]]) ]
+```
+
+```python
+from guppylang import guppy
+from guppylang.std.builtins import result
+from guppylang.std.quantum import discard, qubit, x
+from programs import bell_measure, library, qft3
+
+@guppy
+def main() -> None:
+    a, b, c = qubit(), qubit(), qubit()
+    qft3(a, b, c)
+    m0, m1 = bell_measure(a, b)
+    if m1:
+        x(c)
+    result("m0", m0)
+    discard(a); discard(b); discard(c)
+
+main.emulator(n_qubits=3, libs=[library]).with_shots(100).run()
+```
+
+A function takes the qubits of the program, in any state, and returns the
+outcomes in the order of `evalProg`. The qubits remain the caller's. A comment in
+the module says how many ancillas a function needs besides. Guppy cannot put a
+control on such a function, so write `C op` in QPP. The Python package
+`guppylang` needs Python 3.12 or later. `showLibrary` writes the same functions
+as a HUGR file, for other languages. In HUGR, the function `qft3` is called
+`qpp.qft3`.
 
 `toTket :: QCirc -> QCirc` does the part of the translation that concerns
 operators. It simplifies a circuit and rewrites it to gates that Tket has. The

@@ -215,7 +215,7 @@ step_qubits step = case step of
   Initialize ks _ -> 1 + foldr max 0 ks
 
 prog_qubits :: Program -> Nat
-prog_qubits program = maximum $ map step_qubits program
+prog_qubits program = maximum (0 : map step_qubits program)
 
 
 --------------------------------------------------------------------------------

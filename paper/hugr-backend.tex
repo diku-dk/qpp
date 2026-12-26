@@ -83,14 +83,14 @@ import QPP.Hurg
 main = writeFile "bell.hugr" $ showHugr [Unitary (C X ∘ (H ⊗ I)), Measure [0,1]]
 \end{lstlisting}
 
-The script \code{test/hurg.py} checks the file with Quantinuum's compiler, for
-both of their machines Helios and Sol, and runs it in their simulator Selene.
-Each line of its output is a count and the outcomes that occurred that often:
+The function \code{emulate} of \code{QPP.Hurg.Emulate} checks a program with
+Quantinuum's compiler, for both of their machines Helios and Sol, runs it in their
+simulator Selene, and counts how often each list of outcomes occurs. The command
+\code{cabal run InstallEmulator} installs the simulator.
 
-\begin{lstlisting}[language={}]
-$ python test/hurg.py bell.hugr 2000
-1006 00
-994 11
+\begin{lstlisting}
+emulate 1000 [Unitary (C X ∘ (H ⊗ I)), Measure [0,1]]
+-- fromList [([0,0],493),([1,1],507)]
 \end{lstlisting}
 
 The file does what \code{evalProg} does from the state $\ket{0\dots0}$, by
@@ -441,7 +441,8 @@ outcome of probability zero must never occur.\\
 \bottomrule
 \end{tabularx}
 \caption{The three comparisons in \code{test/HurgTest.hs}: 64 tests that need
-only Haskell, and 46 that use the simulator. All pass.}
+only Haskell, and 47 that use the simulator. All pass. Eight more tests concern
+functions for the language guppy (\code{showGuppy}), which this note leaves out.}
 \label{tab:tests}
 \end{table}
 
@@ -679,17 +680,12 @@ compiler's checks for both.
 
 \section{Running it}
 
-The tests are one suite. Without the environment variable it needs only Haskell.
-
-\begin{lstlisting}[language={}]
-cabal run HurgTest
-HUGR_PYTHON=/path/to/venv/bin/python cabal run HurgTest
-\end{lstlisting}
-
-The Python environment needs the packages \code{hugr}, \code{selene-sim} and
-\code{selene-hugr-qis-compiler}. The results in this note were made with versions
-0.18.10, 0.3.8 and 0.5.4. The simulator for large Clifford circuits is a third
-argument of the script: \code{python test/hurg.py FILE SHOTS Stim}.
+The tests are one suite, \code{cabal run HurgTest}. It needs only Haskell, and
+includes the simulator if \code{cabal run InstallEmulator} has installed it. The simulator
+consists of the Python packages \code{hugr}, \code{selene-sim} and
+\code{selene-hugr-qis-compiler}, in versions 0.18.10, 0.3.8 and 0.5.4, with which the
+results in this note were made. For large Clifford circuits there is
+\code{emulateWith Stim}.
 
 \begin{thebibliography}{9}\small
 \bibitem{barenco}
