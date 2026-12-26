@@ -13,8 +13,9 @@
 --   all backends have, for its own types of states and operators, so that
 --   programs need no type annotations. @QPP.Semantics.Matrix@ and
 --   @.Statevector@ have floating-point numbers. @.Matrix.Exact@ and
---   @.Statevector.Exact@ are the same with exact numbers. @.MPS@ has its own
---   rules for operators, because they work on the sites of single qubits and
+--   @.Statevector.Exact@ are the same with exact numbers, and leave the
+--   normalization of states undone ("QPP.Semantics.ExactState"). @.MPS@ has its
+--   own rules for operators, because they work on the sites of single qubits and
 --   truncate. @.Stabilizer@ is an exercise hole still to be filled.
 --
 --   Every backend defines the same names:
@@ -133,15 +134,22 @@ sourceRows ks = [ sum [ qubit k | (j, k) <- zip [0..] ks, x .&. qubit j /= 0 ] |
 projection :: Semantics o => Nat -> Nat -> Bit -> o
 projection n k b = identity k ⊗ gate (if b == 0 then [1,0,0,0] else [0,0,0,1]) ⊗ identity (n - k - 1)
 
--- | Measure qubit k of a state, given how operators are applied to states. The
---   outcome is 0 if the sample r is below ⟨ψ|ψ₀⟩ / ⟨ψ|ψ⟩, so ψ may have any
---   length but 0.
+-- | Measure qubit k of a state, given how operators are applied to states: project
+--   the state onto the outcome, and normalize it.
 measureWith :: (Semantics o, HasQubits s, HilbertSpace s)
             => (o -> s -> s) -> (s, Outcomes, RNG) -> Nat -> (s, Outcomes, RNG)
-measureWith _ (_, _, []) _ = error "Random numbers exhausted."
-measureWith applyTo (ψ, outcomes, r:rng) k
+measureWith applyTo before k = (normalize ψ, outcomes, rng)
+  where (ψ, outcomes, rng) = projectWith applyTo before k
+
+-- | Draw the outcome of a measurement, and project the state onto it. The
+--   outcome is 0 if the sample r is below ⟨ψ|ψ₀⟩ / ⟨ψ|ψ⟩, so ψ may have any
+--   length but 0.
+projectWith :: (Semantics o, HasQubits s, HilbertSpace s)
+            => (o -> s -> s) -> (s, Outcomes, RNG) -> Nat -> (s, Outcomes, RNG)
+projectWith _ (_, _, []) _ = error "Random numbers exhausted."
+projectWith applyTo (ψ, outcomes, r:rng) k
   | overlap ψ == 0 = error "The zero vector cannot be measured."
-  | otherwise      = (normalize (if outcome == 0 then ψ0 else ψ1), outcome : outcomes, rng)
+  | otherwise      = (if outcome == 0 then ψ0 else ψ1, outcome : outcomes, rng)
   where
     ψ0        = applyTo (projection (n_qubits ψ) k 0) ψ
     ψ1        = applyTo (projection (n_qubits ψ) k 1) ψ

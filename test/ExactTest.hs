@@ -213,7 +213,7 @@ circuitTests = small $ testGroup "Circuits are compared with =="
   [ testProperty "u ∘ adj u == Id" $ \(RandomQOp n u) ->
       evalOp (u ∘ adj u) == evalOp (Id n)
   , testProperty "matrices and functions are the same operators" $ \(RandomQOp n u) ->
-      MSX.evalOp u === applyOp u (identity n)
+      MSX.evalOp u === runOp (evalOp u) (identity n)
   , testCase "H ∘ X ∘ H == Z" $ assertBool "" (evalOp (H ∘ X ∘ H) == evalOp Z)
   , testCase "SX ∘ SX == X"   $ assertBool "" (evalOp (SX ∘ SX) == evalOp X)
   , testCase "R Z 1 /= Z, but R Z 1 == -i Z" $ do
@@ -304,21 +304,25 @@ programTests = small $ testGroup "Programs"
             (ψ, outcomes, _)   = evalProg program (ket bits) rng
             (φ, outcomes', _)  = MSX.evalProg program (MSX.ket bits) rng
         in (ψ, outcomes) === (φ, outcomes')
-  , testCase "a qubit with an angle that comes from a Double can be measured" $
-      measured [Unitary (coins toRational), Measure [0]]
-  , fails "the state after that measurement" "4096 phases" $
-      let (ψ, _, _) = evalProg [Unitary (coins toRational), Measure [0]] (ket [0,0]) samples in norm ψ
-  , testCase "such angles can be measured repeatedly as multiples of 1/64" $
-      measured [ Unitary (coins (\q -> round (64 * q) % 64)), Measure [0], Unitary (C (R Y (1/8))), Measure [0, 1] ]
+  , testCase "angles that come from Doubles, with four measurements" $ do
+      let (φ, outcomes', _) = SV.evalProg coins (SV.ket [0,0]) samples
+          (ψ, outcomes, _)  = evalProg coins (ket [0,0]) samples
+      outcomes @?= outcomes'
+      norm ψ @?= 1
+      assertBool "the rounded state" ((to ψ :: CMat) ≈≈ φ)
+  , testCase "the sum of two states that were measured" $ do
+      let measured rng = let (ψ, _, _) = evalProg coins (ket [0,0]) rng in ψ
+          (ψ, φ)       = (measured samples, measured (map (1 -) samples))
+      assertBool "ψ + φ" ((to (ψ .+ φ) :: CMat) ≈≈ (to ψ .+ to φ))
+      ψ .+ φ .- φ @?= ψ
+  , fails "an amplitude of such a state" "4096 phases" $
+      let (ψ, _, _) = evalProg coins (ket [0,0]) samples in inner (ket [1,0] .+ ket [0,0]) ψ
   ]
   where
-    a ≈≈ b      = norm (a .- b) < 1e-12
-    coins angle = R Y (angle (0.1234567 :: Double)) ⊗ R Y (angle 0.7654321)
-    samples     = [0.99, 0.3, 0.2]
-    measured program = do
-      let (_, outcomes, _)  = evalProg program (ket [0,0]) samples
-          (_, outcomes', _) = SV.evalProg program (SV.ket [0,0]) samples
-      outcomes @?= outcomes'
+    a ≈≈ b  = norm (a .- b) < 1e-12
+    coins   = concat (replicate 4 [Unitary (C X ∘ (R Y (angle 0.1234567) ⊗ R Y (angle 0.7654321))), Measure [0]])
+    angle x = toRational (x :: Double)
+    samples = [0.99, 0.3, 0.2, 0.71]
 
 -- | Few and small random circuits: each is evaluated on every basis state.
 small :: TestTree -> TestTree

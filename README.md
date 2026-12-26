@@ -600,6 +600,7 @@ Everything that evaluates programs is in `src/QPP/Semantics.hs` and the folder
 | Module | Contents |
 |---|---|
 | `QPP.Semantics` | what operators, measurements and programs mean, written once: `eval` has one rule for each constructor of `QOp` |
+| `QPP.Semantics.ExactState` | the states of the exact backends: a vector with its length beside it |
 | `QPP.Semantics.Matrix` | operators as matrices of `hmatrix`: what `⊗`, `⊕`, `adj` and the gates are |
 | `QPP.Semantics.Matrix.Generic` | the same for `Matrix c`, the matrices of any numbers |
 | `QPP.Semantics.Matrix.Exact` | the matrices of exact numbers, and conversions |
@@ -661,12 +662,17 @@ Two things differ from the other backends:
 - **A number has at most 4096 phases.** A larger one is an error. The number
   of phases grows with the denominators of the angles, and can double with
   every new square root. The angles 1/4 and 1/8 are cheap, and 1/1009 is not.
-  An angle that was converted from a `Double` has a very large denominator.
-  Gates with such angles can be applied, and a qubit can be measured, but
-  the state after the measurement is an error, because normalizing divides by
-  its length. Round such angles to multiples of one small fraction first, for
-  instance of 1/64 with `round (64 * angle) % 64`. Fractions with different
-  denominators need as many phases as their common denominator.
+  An angle that was converted from a `Double` has a very large denominator, and
+  dividing by a sum of such phases is an error.
+
+Gates and measurements never divide by such a sum, so they work with any angle,
+as long as the number of phases stays below the limit. A state is a vector v
+together with a number s, and stands for v/√s. Gates act on v, and `normalize`
+only sets s to ⟨v|v⟩. States with different s can be added, and the result is
+exact. An inner product does divide by s. After a measurement in a program with
+angles from `Double`s, amplitudes and probabilities can therefore be errors.
+The rounded amplitudes are still available, with `to` of the class
+`Convertible` in `QPP.Semantics`.
 
 ### Quantinuum's machines and simulators
 

@@ -26,8 +26,9 @@ from the finite sums Σ c·e^{iπq} with rational c and q (the new module
 `QPP.Cyclo`) and from square roots of positive real numbers (the new module
 `QPP.Complex.Exact`). Two numbers, states or operators are equal exactly when
 `==` says so. They have the names of the other backends, so a program changes to
-them with one import line. The README section "Exact amplitudes" lists what
-differs.
+them with one import line. Their states are of the type `ExactState`, a vector v
+with a number s, which stands for v/√s. The README section "Exact amplitudes"
+lists what differs.
 
 To make this possible, the numbers now come with the backend and not with the
 syntax. Every backend exports `ComplexT`, `RealT`, `:+`, `realPart`,

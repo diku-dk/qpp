@@ -75,6 +75,8 @@ library
       QPP.Cyclo
       -- What operators, measurements and programs mean, for any numbers:
       QPP.Semantics
+      -- States with exact numbers, for matrices and state vectors:
+      QPP.Semantics.ExactState
       -- Operators as matrices:
       QPP.Semantics.Matrix
       QPP.Semantics.Matrix.Generic
