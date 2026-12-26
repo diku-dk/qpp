@@ -313,7 +313,18 @@ The means form a diagonal operator on one wire fewer, which is translated in the
 same way. The differences are the angles of a rotation of the last wire, selected
 by the others. Such a rotation is split at its first selecting wire into the mean
 of the two halves and, between two \code{CX} gates, half their difference,
-because $X\,\rot ZtX=\rot Z{-t}$.
+because $X\,\rot ZtX=\rot Z{-t}$. If the first wire adds the same angle whatever the
+others are, one controlled rotation adds it instead.
+
+A product of a few phases needs few of these rotations, but \code{QC.simplify} hides
+this when it reduces every exponent to $(-1,1]$. The exponent for the values
+$x_1,\dots,x_n$ of the wires is a sum over sets $S$ of wires,
+\begin{equation}
+  p(x)=\sum_S c_S\prod_{i\in S}x_i.
+\end{equation}
+Reducing the coefficients $c_S$ to $(-1,1]$, and not $p(x)$, changes $p(x)$ by
+multiples of 2, so the operator is the same, and leaves one term for each phase.
+\code{toTket} translates both forms and uses the one with fewer two-qubit gates.
 
 \topic{The rest.}
 $\mathit{SX}=\ph{1/4}\,\rot X{1/2}$ becomes a rotation when it is controlled. A
@@ -417,7 +428,7 @@ Question & Method\\
 Does \code{toTket} keep the operator? &
 Apply both circuits to every basis state, with ancillas in $\ket0$. Random
 operators, operators with many controls or unusual axes, Fourier transforms,
-circuits in which later gates undo earlier ones.\\
+circuits in which later gates undo earlier ones, products of phases.\\
 \addlinespace
 Does the text do what the program does? &
 Read the text back with a small interpreter, and compare the exact probabilities
@@ -429,7 +440,7 @@ probabilities. Each count must be within about five standard deviations, and an
 outcome of probability zero must never occur.\\
 \bottomrule
 \end{tabularx}
-\caption{The three comparisons in \code{test/HurgTest.hs}: 60 tests that need
+\caption{The three comparisons in \code{test/HurgTest.hs}: 64 tests that need
 only Haskell, and 46 that use the simulator. All pass.}
 \label{tab:tests}
 \end{table}
@@ -444,24 +455,25 @@ that gate. The name was right, and a new test now runs every gate of
 Table~\ref{tab:gates}.
 
 \topic{Can the tests fail?}
-Table~\ref{tab:mistakes} lists nine mistakes that were planted in the module, one
+Table~\ref{tab:mistakes} lists ten mistakes that were planted in the module, one
 at a time. The tests that need only Haskell catch each of them.
 
 \begin{table}[!ht]
 \centering\small
 \begin{tabular}{@{}lr@{}}
 \toprule
-Planted mistake & Failing tests of 60\\
+Planted mistake & Failing tests of 64\\
 \midrule
 Results are numbered in the wrong order & 37\\
 A measured qubit is always given up & at least 15\\
 The angle of \code{CRz} is halved & 13\\
-The phase in equation~\eqref{eq:phase} is dropped & 12\\
+The phase in equation~\eqref{eq:phase} is dropped & 13\\
 \code{Permute} is ignored & 9\\
+A pair loses a control although a gate between them does not commute & 9\\
 A pair loses a control that a gate between them changes & 7\\
-A pair loses a control although a gate between them does not commute & 7\\
 The order edge between freeing and allocating is missing & 3\\
-\code{Sdg} is written as \code{S} & 2\\
+The coefficients of a diagonal operator are reduced modulo 1, not 2 & 3\\
+\code{Sdg} is written as \code{S} & 3\\
 \midrule
 None & 0\\
 \bottomrule
@@ -637,7 +649,8 @@ Operator & Ancillas & One-qubit & Two-qubit & Toffoli\\
 \quad $n=48$ & 0 & 1176 & 1128 & 0\\
 \code{addRegister 16 16} & 0 & 408 & 376 & 0\\
 \code{X} under $k\ge2$ controls & $k-2$ & 0 & 0 & $2k-3$\\
-Dense diagonal on 10 wires & 0 & 475 & 1474 & 0\\
+\code{C (addRegister 4 4)} & 0 & 21 & 44 & 0\\
+Dense diagonal on 10 wires & 0 & 454 & 1442 & 0\\
 Different rotations, chosen by 7 wires & 6 & 506 & 127 & 1524\\
 \addlinespace
 $y\mapsto y+5x$, as three controlled adders & 0 & 29 & 21 & 0\\
@@ -655,13 +668,8 @@ Two cases use more gates than they have to:
 \item \emph{Selected rotations.} A direct sum of $2^k$ rotations of one qubit about
   the same axis, by different angles, becomes $2^k$ rotations under $k$ controls. Known circuits need $2^k$ \code{CX} gates and
   no Toffoli gate \cite{shende}.
-\item \emph{Dense diagonals.} The translation needs 1474 two-qubit gates for one on
+\item \emph{Dense diagonals.} The translation needs 1442 two-qubit gates for one on
   10 wires. Known circuits need at most $2^{10}-2=1022$ \cite{bullock}.
-  \code{QC.simplify} can also make such an operator from a few phases. In
-  \code{C (addRegister 4 4)} it fuses ten phases on three wires each to one diagonal
-  operator on nine wires, and the result has 515 two-qubit gates. With the ten
-  phases kept apart, it would have 22 and 20 Toffoli gates, or 122 native two-qubit
-  gates.
 \end{itemize}
 
 Two limits concern the evidence and not the translation. The simulator was run

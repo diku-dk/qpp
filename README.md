@@ -680,7 +680,7 @@ and after each of the old gates.
 | `X` under k ≥ 3 controls | 2k-3 Toffoli gates and k-2 ancillas |
 | `R a θ` for a tensor product `a` of `I`, `X`, `Y`, `Z`, `H` | a rotation about Z between two changes of basis |
 | `R a θ` for another Hermitian `a` | `C a`, a rotation, and `C a` again, on one ancilla |
-| a diagonal operator on n wires | at most 2ⁿ-1 rotations about Z, some of them controlled, between `CX` gates |
+| a diagonal operator on n wires | at most 2ⁿ-1 rotations about Z, some of them controlled, between `CX` gates; far fewer for a product of a few phases |
 | `a ⊕ b`, not diagonal | `a` and `b`, each under a control |
 
 By the last rule, a tree of direct sums with 2ⁿ different rotations as its

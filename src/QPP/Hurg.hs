@@ -30,7 +30,7 @@ module QPP.Hurg (showHugr, toTket, tketGate) where
 import Control.Monad (when, zipWithM_)
 import Control.Monad.RWS.Strict (RWS, evalRWS, gets, modify, state, tell)
 import Data.Foldable (for_, toList)
-import Data.List (sort)
+import Data.List (nub, sort)
 import qualified Data.Map.Strict as M
 import Data.Maybe (isJust, mapMaybe)
 import qualified Data.Set as S
@@ -138,7 +138,7 @@ lower anc gate@(Gate g ws) = case op of
   Permute p               -> concat [ [Gate (C (C X)) (cs ++ [a, b])] `within` [Gate (C X) [b, a]]
                                     | (a, b) <- swaps (zip ts (map (ts !!) p)) ]
   R a t                   -> let (v, qs) = diagonalize anc a ts in rotateZ cs t qs `within` v
-  _ | Just ps <- diagonalPhases g -> diagonalGates ws ps
+  _ | Just ps <- diagonalPhases g -> cheaper (diagonalGates ws ps) (diagonalGates ws (unwrapped ps))
     | otherwise -> error ("QPP.Hurg.toTket: not a gate of a simplified circuit: " ++ show gate)
   where
     (k, op)  = peelControls g
@@ -150,7 +150,8 @@ controlled k op = iterate C op !! k
 
 -- | @g \`within\` v@ is v† ∘ g ∘ v: it runs v, then g, then the inverse of v.
 within :: [Gate] -> [Gate] -> [Gate]
-within g v = v ++ g ++ reverse [ Gate (dagger a) ws | Gate a ws <- v ]
+within [] _ = []
+within g v  = v ++ g ++ reverse [ Gate (dagger a) ws | Gate a ws <- v ]
 
 -- | Gates v, first to last, with a = v† ∘ Z ∘ v.
 toZ :: QOp -> Maybe [QOp]
@@ -202,16 +203,36 @@ diagonalGates ws ps = diagonalGates cs means ++ multiplexed cs differences (last
     pairs (p : q : more) = ((p + q) / 2, q - p) : pairs more
     pairs _              = []
 
+-- | Exponents that differ from the given ones by multiples of 2, so that the
+--   phases e^{iπp} are the same. An exponent is a sum of coefficients, one for
+--   each set of wires that are all 1. Here the coefficients are reduced to
+--   (-1, 1], and not the exponents, so that a product of a few phases has only a
+--   few terms, and `diagonalGates` makes few gates.
+unwrapped :: [Rational] -> [Rational]
+unwrapped = wireByWire (+) . map (reduceAngle 2) . wireByWire subtract
+  where
+    wireByWire _ [p] = [p]
+    wireByWire f ps  = l ++ zipWith f l r
+      where (ps0, ps1) = splitAt (length ps `div` 2) ps
+            l          = wireByWire f ps0
+            r          = wireByWire f ps1
+
+-- | The gate list with fewer two-qubit gates, for lists without Toffoli gates.
+cheaper :: [Gate] -> [Gate] -> [Gate]
+cheaper a b = if cost b < cost a then b else a
+  where cost gs = length [ () | Gate _ [_, _] <- gs ]
+
 -- | The rotation of the wire w about Z by one of the angles ts, which the
 --   wires cs select.
 multiplexed :: [Wire] -> [Rational] -> Wire -> [Gate]
 multiplexed cs ts w = case cs of
-  _ | all (== 0) ts -> []
-  []                -> [ Gate (R Z t) [w] | t <- ts ]
-  [c]               -> [ Gate (R Z t) [w] | t <- l, t /= 0 ]
-                    ++ [ Gate (C (R Z (u - t))) [c, w] | (t, u) <- zip l r, u /= t ]
-  c : more          -> multiplexed more (zipWith (\t u -> (t + u) / 2) l r) w
-                    ++ multiplexed more (zipWith (\t u -> (t - u) / 2) l r) w `within` [Gate (C X) [c, w]]
+  [] -> [ Gate (R Z t) [w] | t <- ts, t /= 0 ]
+  c : more
+    | [t] <- nub (zipWith (-) r l)     -- c adds the same angle in every case
+      -> multiplexed more l w ++ [ Gate (C (R Z t)) [c, w] | t /= 0 ]
+    | otherwise
+      -> multiplexed more (zipWith (\t u -> (t + u) / 2) l r) w
+      ++ multiplexed more (zipWith (\t u -> (t - u) / 2) l r) w `within` [Gate (C X) [c, w]]
   where (l, r) = splitAt (length ts `div` 2) ts     -- the angles for c = 0 and c = 1
 
 --------------------------------------------------------------------------------

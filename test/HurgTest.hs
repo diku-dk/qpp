@@ -107,6 +107,37 @@ instance Arbitrary Undone where
         pure (QC.Gate (iterate C g !! k) (take (k + op_qubits g) ws))
   shrink (Undone (QC.QCirc n gs)) = [ Undone (QC.QCirc n (take i gs ++ drop (i+1) gs)) | i <- [0 .. length gs - 1] ]
 
+-- | The number of native two-qubit gates that a circuit takes. A Toffoli gate
+--   takes five.
+nativeGates :: QC.QCirc -> Int
+nativeGates c = sum [ [0, 0, 1, 5] !! length ws | QC.Gate g ws <- QC.circ_gates (toTket c), isJust (tketGate g) ]
+
+-- | A diagonal operator on n wires: the product of up to eight phases e^{iπt},
+--   each of them for the values of the wires on which a set of wires is all 1,
+--   or has an odd number of 1s.
+data Phases = Phases Nat [(Condition, [QC.Wire], Rational)] deriving Show
+data Condition = All | Odd deriving (Eq, Show)
+
+instance Arbitrary Phases where
+  arbitrary = do
+    n <- choose (3, 5)
+    m <- choose (1, 8)
+    Phases n <$> vectorOf m ((,,) <$> elements [All, All, Odd] <*> (choose (1, 3) >>= \k -> take k <$> shuffle [0 .. n-1]) <*> genRat)
+  shrink (Phases n ts) = [ Phases n (take i ts ++ drop (i+1) ts) | i <- [0 .. length ts - 1] ]
+
+-- | One gate for each phase, and one gate for all of them.
+apart, together :: Phases -> QC.QCirc
+apart (Phases n ts) = QC.QCirc n (concatMap gates ts)
+  where
+    gates (All, ws, t) = [QC.Gate (iterate C (Phase t) !! length ws) ws]
+    gates (Odd, ws, t) = [QC.Gate (Phase (t/2)) [], QC.Gate (R (foldr1 (⊗) (map (const Z) ws)) t) ws]
+together (Phases n ts) = QC.QCirc n [QC.Gate (select []) [0 .. n-1]]
+  where
+    select bits | length bits == n = Phase (sum [ t | (c, ws, t) <- ts, holds c [ bits !! w | w <- ws ] ])
+                | otherwise        = select (bits ++ [False]) ⊕ select (bits ++ [True])
+    holds All bs = and bs
+    holds Odd bs = odd (length (filter id bs))
+
 --------------------------------------------------------------------------------
 -- Reading HUGR
 --------------------------------------------------------------------------------
@@ -306,6 +337,11 @@ fixedGates = testGroup "Gates of fixed operators"
       gatesOf (C (addConstant 4 5)) @?= gatesOf ((1 <@ adj (qft 4)) ∘ C (phaseAdd [1 .. 4] 5) ∘ (1 <@ qft 4))
   , testCase "a control stays if a gate in between acts without it" $
       gatesOf (C X ∘ (I ⊗ H) ∘ C X) @?= [(C X, [0,1]), (H, [1]), (C X, [0,1])]
+  , testCase "a control on the sum of two registers takes no Toffoli gate and no ancilla" $
+      [ (nativeGates c, QC.circ_qubits (toTket c)) | n <- [2 .. 5], let c = QC.fromQOp (C (addRegister n n)) ]
+        @?= [ (2*n*n + 3*n, 2*n + 1) | n <- [2 .. 5] ]
+  , testCase "a control on rotations about Z ⊗ Z ⊗ Z ⊗ Z and Z ⊗ Z" $
+      nativeGates (QC.fromQOp (C (R (Z ⊗ Z ⊗ Z ⊗ Z) (1/8) ∘ R (Z ⊗ Z ⊗ I ⊗ I) (1/8)))) @?= 16
   , testCase "controls take 2k-3 Toffoli gates and k-2 ancillas" $
       [ (length (gatesOf op), QC.circ_qubits (toTket (QC.fromQOp op)) - op_qubits op)
       | k <- [2 .. 6], let op = iterate C X !! k ] @?= [ (2*k-3, k-2) | k <- [2 .. 6] ]
@@ -437,6 +473,10 @@ main = lookupEnv "HUGR_PYTHON" >>= \python ->
       , testProperty "the same operator, many controls and other axes" $ \(Hard op) -> sameOperator (QC.fromQOp op)
       , testProperty "the same operator, Fourier transform" $ \(QFTSize n) -> sameOperator (QC.fromQOp (qft n))
       , testProperty "the same operator, gates that are undone later" $ \(Undone circuit) -> sameOperator circuit
+      , testProperty "the same operator, products of phases" $ \ps -> sameOperator (together ps) .&&. sameOperator (apart ps)
+      , testProperty "one operator takes no more gates than its phases" $ \(Phases n ts) ->
+          let ps = Phases n [ t | t@(All, _, _) <- ts ] in
+          counterexample (show (nativeGates (together ps), nativeGates (apart ps))) (nativeGates (together ps) <= nativeGates (apart ps))
       , testProperty "only gates of Tket" $ \(RandomQOp _ op) (Hard op') -> onlyTket op .&&. onlyTket op'
       ]
   , fixedGates
