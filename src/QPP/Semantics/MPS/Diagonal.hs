@@ -11,15 +11,15 @@
 --     * `sampleAllDiag` / `measureAllDiag` are MPS wrappers: assert
 --       diagonality via `isDiagonalMPS`, extract via `toDiagMPS`, run
 --       the raw entry, remap outcomes to logical order via `phys2log`.
-module QPP.MPS.Diagonal where
+module QPP.Semantics.MPS.Diagonal where
 
 import qualified Data.Vector as V
 import Data.Vector ((!), (//))
 import Data.List (foldl')
 import QPP.Syntax
 import QPP.Complex
-import QPP.MPS hiding (step)   -- `step` names the local sampling steps here
 import QPP.Semantics.Matrix (CMat, CVec)
+import QPP.Semantics.MPS.State hiding (step)   -- `step` names the local sampling steps here
 
 import Numeric.LinearAlgebra ((#>), atIndex, rows, cols, dot, cmap)
 import qualified Numeric.LinearAlgebra as H

@@ -45,8 +45,8 @@
 --   A `step` moves the centre by one site with one singular value
 --   decomposition, and `compress` brings the bond dimensions of a range of
 --   sites down to the Schmidt ranks. Every operation of this module returns
---   a state in canonical form. `QPP.MPS.Diagonal.fromDiagMPS` is the one
---   exception.
+--   a state in canonical form. `QPP.Semantics.MPS.Diagonal.fromDiagMPS` is the
+--   one exception.
 --
 --   == Qubits and sites
 --
@@ -65,7 +65,7 @@
 --   function on a state and returns the profile beside the result. Outside a
 --   run the field is empty: `profiled`, and with it `.+`, `⊗`, `measure1`
 --   and `apply` of the semantics, return states with an empty profile.
-module QPP.MPS where
+module QPP.Semantics.MPS.State where
 
 import qualified Data.Vector as V
 import Data.Vector ((!), Vector, (//))
@@ -75,9 +75,8 @@ import Data.List (foldl')
 import QPP.Syntax
 import QPP.Complex
 import QPP.Util
-import QPP.Semantics hiding (tol)   -- this module's `tol` is the EvalCfg field
-import QPP.Semantics.Matrix (CMat, CVec)
-import qualified QPP.Semantics.Matrix as MS
+import QPP.Semantics hiding (tol, gate)   -- this module's `tol` is the EvalCfg field
+import QPP.Semantics.Matrix (CMat, CVec, SparseMat(..), sparseMat)
 import qualified Data.PQueue.Prio.Min as PriorityQ
 
 import Numeric.LinearAlgebra (
@@ -225,7 +224,7 @@ gate u q ψ = ψ { sites = sites ψ // [(p, Site (new 0) (new 1))] }
 --   not unitary, so the centre is moved to the site first: the centre has no
 --   condition to keep. The result is not normalized.
 project :: Bit -> Int -> MPS -> MPS
-project v q ψ = gate (MS.measureProjection 1 0 v) q (moveCenter (siteOf ψ q) ψ)
+project v q ψ = gate (projection 1 0 v) q (moveCenter (siteOf ψ q) ψ)
 
 
 --------------------------------------------------------------------------------
@@ -604,15 +603,13 @@ innerMPS x0 y0
 -- | States form a vector space. The class methods return no profile; call
 --   `addMPS` or `tensorMPS` where the statistics matter.
 instance HilbertSpace MPS where
-  type Scalar  MPS = ComplexT
-  type Realnum MPS = RealT
+  type Scalar MPS = ComplexT
 
   (.*) c ψ = scale c ψ
   (.+) ψ φ = fst (addMPS ψ φ)
   (.-) ψ φ = fst (addMPS ψ (((-1):+0) .* φ))
 
   inner = innerMPS
-  norm ψ = sqrt (realPart (inner ψ ψ))
   normalize ψ = let
      nrm = norm ψ
     in
@@ -792,7 +789,7 @@ instance Convertible MPS SparseMat where
 instance Convertible MPS CMat where
   to   = mpsToDenseVec
   from psimat =
-    let psi_sparse = MS.sparseMat psimat
+    let psi_sparse = sparseMat psimat
     in from psi_sparse :: MPS
 
 -- | Contract an MPS into a dense (2^n × 1) column vector, indexed by logical bits MSB-first

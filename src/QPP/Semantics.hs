@@ -1,11 +1,23 @@
--- | Shared infrastructure for the semantics backends.
+-- | What operators and programs mean, for every backend and any numbers.
+--
+--   `eval` gives the meaning of an operator, `measureWith` that of a
+--   measurement, and `evalProgWith` that of a program. They are written once,
+--   for any type of operators in the class `Semantics`. The modules below this
+--   one say what these operators are, and how to compose, tensor and add them:
+--   "QPP.Semantics.Matrix" has matrices, and "QPP.Semantics.Statevector" has
+--   functions on states.
 --
 --   == The backend module convention
 --
---   A semantics backend is a plain module — not a class instance. Every
---   complete backend module (@QPP.Semantics.Matrix@, @.Statevector@, @.MPS@,
---   @.Exact@; @.Stabilizer@ is an exercise hole still to be filled) defines the
---   same set of names as free functions and types:
+--   A backend is the module that a program imports. It ends with the names that
+--   all backends have, for its own types of states and operators, so that
+--   programs need no type annotations. @QPP.Semantics.Matrix@ and
+--   @.Statevector@ have floating-point numbers. @.Matrix.Exact@ and
+--   @.Statevector.Exact@ are the same with exact numbers. @.MPS@ has its own
+--   rules for operators, because they work on the sites of single qubits and
+--   truncate. @.Stabilizer@ is an exercise hole still to be filled.
+--
+--   Every backend defines the same names:
 --
 --   [@StateT@]   the backend's state representation.
 --   [@OpT@]      the backend's operator representation (which may be a
@@ -41,38 +53,110 @@
 --                 as @acos@ that not every backend has.
 --
 --   The numbers of @.Matrix@, @.Statevector@ and @.MPS@ are the rounded ones of
---   "QPP.Complex", where `RealT` is `Double`. Those of @.Exact@ are the exact
---   ones of "QPP.Complex.Exact", where only @toDouble@ rounds. A program that
---   writes `RealT` for its lengths and probabilities runs on every backend.
+--   "QPP.Complex", where `RealT` is `Double`. Those of the @.Exact@ backends
+--   are the exact ones of "QPP.Complex.Exact", where only @toDouble@ rounds. A
+--   program that writes `RealT` for its lengths and probabilities runs on every
+--   backend.
 --
---   `evalStep` and `evalProg` are the same fold over `Step`s for every
---   backend, so they are defined once here as `evalStepWith`/`evalProgWith`
---   and instantiated by each backend with its own unitary application and
---   single-qubit measurement.
---
---   Backends also give their @OpT@ a @Convertible OpT CMat@ instance (see
---   `Convertible` below), which is how the test suites compare them against
---   the dense reference "QPP.Semantics.Matrix". This module additionally holds
---   `SparseMat`.
+--   Backends also give their @OpT@ an instance of `Convertible` to the
+--   floating-point @CMat@, which is how the test suites compare them against
+--   the dense reference "QPP.Semantics.Matrix".
 module QPP.Semantics where
 
+import QPP.Algebra
+import QPP.PrettyPrint.Op (showOp)
 import QPP.Syntax
-import QPP.Complex (ComplexT, RealT)
 import Data.Array(accumArray,elems)
+import Data.Bits (bit, (.&.))
 import Data.List (foldl')
+
+
+--------------------------------------------------------------------------------
+-- The meaning of an operator
+--------------------------------------------------------------------------------
+
+-- | The operators of a semantics. They can be composed, tensored and summed,
+--   as `Operator` and `HilbertSpace` say. What is left is where to begin.
+class (Operator o, HasQubits o, HilbertSpace o) => Semantics o where
+  identity    :: Nat -> o            -- on n qubits
+  gate        :: [Scalar o] -> o     -- a one-qubit gate: its 2×2 matrix, row by row
+  permutation :: [Nat] -> o          -- see `Permute`
+
+-- | An expression means the same in every semantics: each constructor of `QOp`
+--   is the operation of that name on the operators of the semantics.
+eval :: Semantics o => QOp -> o
+eval e = case e of
+    Id n          -> identity n
+    Phase q       -> cisPi q .* identity 0
+    X             -> gate [0, 1,
+                           1, 0]
+    Y             -> gate [0, -i,
+                           i,  0]
+    Z             -> gate [1,  0,
+                           0, -1]
+    H             -> gate [h,  h,
+                           h, -h]
+    SX            -> gate [0.5 * (1 + i), 0.5 * (1 - i),
+                           0.5 * (1 - i), 0.5 * (1 + i)]
+    -- A rotation axis a is Hermitian and unitary, so a ∘ a = I and
+    -- exp(-ix·a) = cos x·I − i·sin x·a. With w = e^{ix}, the coefficients are
+    -- cos x = (w + adj w)/2 and i·sin x = (w − adj w)/2.
+    R a q         -> (0.5 * (w + adj w)) .* identity (op_qubits a)
+                  .- (0.5 * (w - adj w)) .* eval a      where w = cisPi (q / 2)
+    Permute ks    -> permutation ks
+    C a           -> identity (op_qubits a) ⊕ eval a
+    Tensor a b    -> eval a ⊗ eval b
+    DirectSum a b -> sameQubits a b (eval a ⊕ eval b)
+    Compose a b   -> sameQubits a b (eval a ∘ eval b)
+    Adjoint a     -> eval (dagger a)
+  where
+    i = complex 0 1
+    h = complex (1 / sqrt 2) 0
+    sameQubits a b result
+      | op_qubits a == op_qubits b = result
+      | otherwise = error $ "Dim-mismatch between " ++ showOp a ++ " and " ++ showOp b
+
+-- | @Permute ks@ sends |b₀…bₙ₋₁⟩ to |b_{k₀}…b_{kₙ₋₁}⟩. Row x of its matrix is
+--   therefore row @sourceRows ks !! x@ of the identity: the one that has qubit
+--   kⱼ set exactly when x has qubit j set.
+sourceRows :: [Nat] -> [Int]
+sourceRows ks = [ sum [ qubit k | (j, k) <- zip [0..] ks, x .&. qubit j /= 0 ] | x <- [0 .. 2^n - 1] ]
+  where n       = length ks
+        qubit j = bit (n - 1 - j) :: Int     -- qubit j of a row index
+
+
+--------------------------------------------------------------------------------
+-- Measurement
+--------------------------------------------------------------------------------
+
+-- | The projection of n qubits onto "qubit k reads b".
+projection :: Semantics o => Nat -> Nat -> Bit -> o
+projection n k b = identity k ⊗ gate (if b == 0 then [1,0,0,0] else [0,0,0,1]) ⊗ identity (n - k - 1)
+
+-- | Measure qubit k of a state, given how operators are applied to states. The
+--   outcome is 0 if the sample r is below ⟨ψ|ψ₀⟩ / ⟨ψ|ψ⟩, so ψ may have any
+--   length but 0.
+measureWith :: (Semantics o, HasQubits s, HilbertSpace s)
+            => (o -> s -> s) -> (s, Outcomes, RNG) -> Nat -> (s, Outcomes, RNG)
+measureWith _ (_, _, []) _ = error "Random numbers exhausted."
+measureWith applyTo (ψ, outcomes, r:rng) k
+  | overlap ψ == 0 = error "The zero vector cannot be measured."
+  | otherwise      = (normalize (if outcome == 0 then ψ0 else ψ1), outcome : outcomes, rng)
+  where
+    ψ0        = applyTo (projection (n_qubits ψ) k 0) ψ
+    ψ1        = applyTo (projection (n_qubits ψ) k 1) ψ
+    overlap φ = realPart (inner ψ φ)
+    outcome   = Bit (realToFrac r * overlap ψ >= overlap ψ0)
 
 
 --------------------------------------------------------------------------------
 -- Numerical tolerance
 --------------------------------------------------------------------------------
 
--- | The tolerance every backend uses for its floating-point sanity checks:
---   measurement probabilities must sum to 1 within `tol`, a state whose norm is
---   below `tol` is not renormalised, and sparse conversions drop entries whose
---   magnitude is at most `tol`. Defined once here so that swapping backends
---   never changes a threshold. (The MPS backend's per-state `EvalCfg` carries
---   its own `tol` field, defaulting to the same value.)
-tol :: RealT
+-- | The tolerance for rounding errors: `QPP.Semantics.Matrix.sparseMat` drops
+--   entries whose magnitude is at most `tol`. The MPS backend's per-state
+--   `EvalCfg` carries its own `tol` field, defaulting to the same value.
+tol :: Fractional r => r
 tol = 1e-12
 
 
@@ -86,10 +170,6 @@ tol = 1e-12
 class Convertible a b where
   to   :: a -> b
   from :: b -> a
-
--- | TODO: 1) SparseMat t, 2) Useful functions for SparseMat
-data SparseMat = SparseMat ((Integer,Integer), [((Integer,Integer), ComplexT)])
-   deriving (Show,Eq)
 
 
 --------------------------------------------------------------------------------

@@ -2,8 +2,8 @@
 --
 --   The state-vector semantics ("QPP.Semantics.Statevector") applies an
 --   operator to the 2^n amplitudes of a state. This backend applies it to a
---   matrix product state ("QPP.MPS"): a chain of n sites, whose size is set
---   by its bond dimensions and not by n.
+--   matrix product state ("QPP.Semantics.MPS.State"): a chain of n sites,
+--   whose size is set by its bond dimensions and not by n.
 --
 --   `applyAt k e ψ` applies @e@ to the qubits k, k+1, … of ψ. The rules are
 --   those of the state-vector semantics, on another representation of ψ:
@@ -35,9 +35,10 @@
 --   arity of @e@, `apply` runs it on a state of that many qubits, and
 --   @applyOp e@ is @apply (evalOp e)@.
 --
---   The MPS data type and its operations are in "QPP.MPS", and the
---   diagonal-core specialization in "QPP.MPS.Diagonal". Both are re-exported
---   here, so importing this module is enough to use the backend.
+--   The MPS data type and its operations are in "QPP.Semantics.MPS.State", and
+--   the diagonal-core specialization in "QPP.Semantics.MPS.Diagonal". What
+--   programs need of both is re-exported here, so importing this module is
+--   enough to use the backend.
 --
 --   A run has statistics, its `Profile`: `applyProfiled`, `evalProgProfiled`
 --   and `measure1Profiled` return it, and `apply`, `evalProg` and `measure1`
@@ -72,12 +73,11 @@ import qualified Data.Set as S
 import QPP.Syntax
 import QPP.Complex
 import QPP.Util
-import QPP.Semantics
-import QPP.MPS
-import QPP.MPS.Diagonal
-import QPP.PrettyPrint.MPS (DiagramRow(..), showTikZRows, showTikZSites, showTikZMPS, showTikZAutomaton)
+import QPP.Semantics hiding (gate)
 import QPP.Semantics.Matrix (CMat)
-import qualified QPP.Semantics.Matrix as M
+import QPP.Semantics.MPS.State
+import QPP.Semantics.MPS.Diagonal
+import QPP.PrettyPrint.MPS (DiagramRow(..), showTikZRows, showTikZSites, showTikZMPS, showTikZAutomaton)
 import qualified Numeric.LinearAlgebra as H
 
 type StateT = MPS
@@ -121,7 +121,7 @@ applyAt k e ψ = case e of
     Compose u v   -> applyAt k u (applyAt k v ψ)
     Adjoint u     -> applyAt k (dagger u) ψ
     Tensor u v    -> applyAt (k + op_qubits u) v (applyAt k u ψ)
-    _             -> gate (M.evalOp e) k ψ  -- X, Y, Z, H, SX, R about X, Y or Z
+    _             -> gate (eval e) k ψ  -- X, Y, Z, H, SX, R about X, Y or Z
   where
     ψ0   = project 0 k ψ
     ψ1   = project 1 k ψ

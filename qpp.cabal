@@ -43,7 +43,9 @@ library
     import:   warnings, common-options
     exposed-modules:
       QPP
-      -- QOp syntax definitions and Operator typeclass:
+      -- What operators, numbers and vectors can do:
+      QPP.Algebra
+      -- QOp syntax definitions:
       QPP.Syntax
       -- The classical bit of ket, Initialize and measurement outcomes:
       QPP.Bit
@@ -71,15 +73,19 @@ library
       QPP.Complex
       QPP.Complex.Exact
       QPP.Cyclo
-      -- HQP Semantics backend implementations:
+      -- What operators, measurements and programs mean, for any numbers:
       QPP.Semantics
+      -- Operators as matrices:
       QPP.Semantics.Matrix
+      QPP.Semantics.Matrix.Generic
+      QPP.Semantics.Matrix.Exact
+      -- Operators as functions on state vectors:
       QPP.Semantics.Statevector
-      QPP.Semantics.Exact
-      --QPP.Semantics.StateHmatrix
-      QPP.MPS
-      QPP.MPS.Diagonal
+      QPP.Semantics.Statevector.Exact
+      -- Matrix product states:
       QPP.Semantics.MPS
+      QPP.Semantics.MPS.State
+      QPP.Semantics.MPS.Diagonal
       QPP.Semantics.Stabilizer
       -- Pretty-printing HQP programs and representations:
       QPP.PrettyPrint

@@ -1,18 +1,20 @@
 -- | The exact numbers ("QPP.Cyclo" and "QPP.Complex.Exact") and the exact
---   semantics ("QPP.Semantics.Exact").
+--   semantics ("QPP.Semantics.Statevector.Exact" and
+--   "QPP.Semantics.Matrix.Exact").
 --
 --   The laws of arithmetic and the identities between circuits are checked
 --   with `==`, without a tolerance. That the values are the right ones is
 --   checked against the floating-point numbers and the state-vector backend.
---   `BackendValidation` also compares the matrices of this backend with those
+--   `BackendValidation` also compares the matrices of these backends with those
 --   of the others.
 module Main where
 
 import QPP
-import QPP.Semantics (Convertible(..))
-import QPP.Semantics.Exact
+import QPP.Semantics (Convertible(..), identity)
+import QPP.Semantics.Statevector.Exact
 import QPP.Semantics.Matrix (CMat)
 import qualified QPP.Complex as Rounded
+import qualified QPP.Semantics.Matrix.Exact as MSX
 import qualified QPP.Semantics.Statevector as SV
 import Programs.QFT (qft)
 
@@ -210,6 +212,8 @@ circuitTests :: TestTree
 circuitTests = small $ testGroup "Circuits are compared with =="
   [ testProperty "u ∘ adj u == Id" $ \(RandomQOp n u) ->
       evalOp (u ∘ adj u) == evalOp (Id n)
+  , testProperty "matrices and functions are the same operators" $ \(RandomQOp n u) ->
+      MSX.evalOp u === applyOp u (identity n)
   , testCase "H ∘ X ∘ H == Z" $ assertBool "" (evalOp (H ∘ X ∘ H) == evalOp Z)
   , testCase "SX ∘ SX == X"   $ assertBool "" (evalOp (SX ∘ SX) == evalOp X)
   , testCase "R Z 1 /= Z, but R Z 1 == -i Z" $ do
@@ -293,16 +297,28 @@ programTests = small $ testGroup "Programs"
           rounds   = concat (replicate 16 [Unitary (u ⊗ I), Measure [0], Unitary (X ⊗ I)])
           (ψ, _, _) = evalProg (Unitary (I ⊗ u) : rounds) (ket [0,0]) (repeat 0.99)
       inner ψ (apply (measureProjection 2 1 0) ψ) @?= (2 + sqrt 3) / 4
-  , testCase "angles that come from a Double can be measured" $ do
-      let angle q         = toRational (q :: Double)
-          program         = [ Unitary (R Y (angle 0.1) ⊗ R Y (angle 0.7)), Measure [0]
-                            , Unitary (C (R Y (1/8))), Measure [0, 1] ]
-          rng             = [0.99, 0.3, 0.2]
-          (_, outcomes, _)  = evalProg program (ket [0,0]) rng
-          (_, outcomes', _) = SV.evalProg program (SV.ket [0,0]) rng
-      outcomes @?= outcomes'
+  , testProperty "matrices and functions give the same exact states" $ \(RandomQOp n u) ->
+      forAll (genBits n) $ \bits ->
+      forAll (infiniteListOf (choose (0, 0.999999))) $ \rng ->
+        let program            = [ Unitary u, Measure [0], Unitary u ]
+            (ψ, outcomes, _)   = evalProg program (ket bits) rng
+            (φ, outcomes', _)  = MSX.evalProg program (MSX.ket bits) rng
+        in (ψ, outcomes) === (φ, outcomes')
+  , testCase "a qubit with an angle that comes from a Double can be measured" $
+      measured [Unitary (coins toRational), Measure [0]]
+  , fails "the state after that measurement" "4096 phases" $
+      let (ψ, _, _) = evalProg [Unitary (coins toRational), Measure [0]] (ket [0,0]) samples in norm ψ
+  , testCase "such angles can be measured repeatedly as multiples of 1/64" $
+      measured [ Unitary (coins (\q -> round (64 * q) % 64)), Measure [0], Unitary (C (R Y (1/8))), Measure [0, 1] ]
   ]
-  where a ≈≈ b = norm (a .- b) < 1e-12
+  where
+    a ≈≈ b      = norm (a .- b) < 1e-12
+    coins angle = R Y (angle (0.1234567 :: Double)) ⊗ R Y (angle 0.7654321)
+    samples     = [0.99, 0.3, 0.2]
+    measured program = do
+      let (_, outcomes, _)  = evalProg program (ket [0,0]) samples
+          (_, outcomes', _) = SV.evalProg program (SV.ket [0,0]) samples
+      outcomes @?= outcomes'
 
 -- | Few and small random circuits: each is evaluated on every basis state.
 small :: TestTree -> TestTree

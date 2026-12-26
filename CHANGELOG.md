@@ -20,13 +20,14 @@ functions in a HUGR file, `showGuppy` as a Python module for guppy, and
 
 ### Exact amplitudes, and numbers that come with the backend
 
-`QPP.Semantics.Exact` is a state-vector backend without rounding. Its
-amplitudes are built from the finite sums Σ c·e^{iπq} with rational c and q (the
-new module `QPP.Cyclo`) and from square roots of positive real numbers (the new
-module `QPP.Complex.Exact`). Two numbers, states or operators are equal exactly
-when `==` says so. It has the names of the other backends, so a program
-changes to it with one import line. The README section "Exact amplitudes"
-lists what differs.
+`QPP.Semantics.Matrix.Exact` and `QPP.Semantics.Statevector.Exact` are the
+matrix and the state-vector backend without rounding. Their amplitudes are built
+from the finite sums Σ c·e^{iπq} with rational c and q (the new module
+`QPP.Cyclo`) and from square roots of positive real numbers (the new module
+`QPP.Complex.Exact`). Two numbers, states or operators are equal exactly when
+`==` says so. They have the names of the other backends, so a program changes to
+them with one import line. The README section "Exact amplitudes" lists what
+differs.
 
 To make this possible, the numbers now come with the backend and not with the
 syntax. Every backend exports `ComplexT`, `RealT`, `:+`, `realPart`,
@@ -38,13 +39,35 @@ syntax. Every backend exports `ComplexT`, `RealT`, `:+`, `realPart`,
 | `:+`, `realPart`, `imagPart`, `magnitude` | from `Data.Complex` | also exported by each backend. A program that imports `Data.Complex` still compiles with the floating-point backends, but its names clash with those of the exact one |
 | e^{iπq} | `cisPi` of `QPP.MPS` | `cisPi`, exported by each backend |
 | The complex conjugate | `conjugate` of `Data.Complex` | also `adj` |
-| `piRadians` | exported by `QPP.Semantics` | internal to `QPP.Complex`; use `cisPi` |
+| `piRadians` | exported by `QPP.Semantics` | removed; use `cisPi` |
 | `RNG` | `[RealT]` | `[Double]` |
-| `HilbertSpace` | `Scalar v ~ Complex (Realnum v)` | `Scalar v` and `Realnum v` are both in `Floating`, and `Realnum v` is in `Ord`. `norm` has no default definition |
+| `HilbertSpace` | `Scalar v ~ Complex (Realnum v)` | `Scalar v` is in the new class `ComplexNumber`, whose type `Realnum` is that of its real numbers. `normalize` has a default definition too |
 
-An instance of `HilbertSpace` has to define `norm`, for instance as
-`norm x = sqrt (realPart (inner x x))`. A program that is to run on the exact
-backend too writes `RealT`, not `Double`, for its lengths and probabilities.
+An instance of `HilbertSpace` leaves out `type Realnum`. A program that is to
+run on the exact backends too writes `RealT`, not `Double`, for its lengths and
+probabilities.
+
+### One definition of the semantics for all numbers
+
+The meaning of an operator, a measurement and a program is now defined once, in
+`QPP.Semantics`, for any type of operators in the class `Semantics`.
+`QPP.Semantics.Matrix` says how matrices of `hmatrix` are composed, tensored and
+added, `QPP.Semantics.Matrix.Generic` does so for matrices of any numbers, and
+`QPP.Semantics.Statevector` for functions on states. All code that evaluates
+programs is now under `QPP.Semantics`, that of the MPS backend too. The classes
+`Operator` and `HilbertSpace` and those they build on are in the new module
+`QPP.Algebra`, which `QPP` still re-exports. The README section "How the modules
+fit together" gives an overview.
+
+| What | Before | Now |
+|---|---|---|
+| The module `QPP.MPS` | | renamed to `QPP.Semantics.MPS.State`. The entries below use the old name |
+| The module `QPP.MPS.Diagonal` | | renamed to `QPP.Semantics.MPS.Diagonal` |
+| `SparseMat` | `QPP.Semantics` | `QPP.Semantics.Matrix` |
+| `OpT` of the state-vector backend | a type of its own | `Action CMat`, with the constructor `Action` |
+| `ii`, `one`, `zeros`, `realM`, `imagM`, `realMI`, `imagMI` | `QPP.Semantics.Matrix` | removed |
+| Measuring a state that is not normalized, in the matrix and state-vector backends | an error | the outcomes have the probabilities of the normalized state. The zero vector is an error |
+| `normalize` | returns a state shorter than 1e-12 as it is | does so only for the zero vector, except in the MPS backend |
 
 ### The site matrices of a matrix product state are applied from right to left
 

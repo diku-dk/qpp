@@ -35,7 +35,7 @@ import Data.List (foldl')
 import qualified Data.Map.Strict as Map
 import Data.Map.Strict (Map)
 import Data.Ratio ((%), numerator, denominator)
-import QPP.Syntax (HasAdjoint(..))
+import QPP.Algebra (HasAdjoint(..))
 
 -- | The order is the one of the maps, and says nothing about the values. It is
 --   there to put numbers in some fixed order.

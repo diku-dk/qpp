@@ -37,7 +37,7 @@ mkState a0 a1 = (a0 .* ket [0]) .+ (a1 .* ket [1])
 
 -- | <psi|psi> -- should equal 1 for a properly normalized qubit state.
 normSquared :: StateT -> ComplexT
-normSquared psi = 0 -- TODO: replace with the correct computation using `inner` (See QPP/Syntax.hs for the definition)
+normSquared psi = 0 -- TODO: replace with the correct computation using `inner` (See QPP/Algebra.hs for the definition)
 
 -- | Coordinates (b0, b1) of |psi> in the {|+>, |->} basis.
 basisChange :: StateT -> (ComplexT, ComplexT)

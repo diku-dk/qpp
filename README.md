@@ -34,9 +34,10 @@ larger register, `k <@ op @> l` abbreviates `Id k ⊗ op ⊗ Id l`: `op` at qubi
 `k`, with `l` idle qubits after it.
 
 The combinators `⊗`, `⊕`, `∘` and `adj` (in ASCII, `<.>`, `<+>` and `<>`) are
-methods of the `Operator` class, implemented by `QOp` and by the dense
-backend's matrix type `CMat`. A function written against the class builds a
-term or a matrix depending on the type it is used at.
+methods of the `Operator` class of `QPP.Algebra`, implemented by `QOp` and by
+the operators of the matrix and state-vector backends. A function written
+against the class builds a term or a matrix depending on the type it is used
+at.
 
 ### General finite-dimensional unitaries
 
@@ -562,9 +563,9 @@ evalProg :: Program -> StateT -> RNG -> (StateT, Outcomes, RNG)
 | Module | Representation |
 |---|---|
 | `QPP.Semantics.Matrix` | dense `hmatrix` matrices; the reference semantics |
-| `QPP.Semantics.Statevector` | `hmatrix` state vectors; one rule per `QOp` constructor, applied to the amplitudes without forming an operator matrix larger than 2×2 |
+| `QPP.Semantics.Statevector` | `hmatrix` state vectors; an operator is a function on them, and no operator matrix larger than 2×2 is formed |
+| `QPP.Semantics.Matrix.Exact`, `QPP.Semantics.Statevector.Exact` | the same two with exact numbers; states and operators can be compared with `==` |
 | `QPP.Semantics.MPS` | matrix product states with truncation |
-| `QPP.Semantics.Exact` | state vectors with exact amplitudes; states and operators can be compared with `==` |
 | `QPP.Semantics.Stabilizer` | empty; writing the stabilizer-tableau backend is a course exercise |
 
 A program imports `QPP` and exactly one backend. `QPP` re-exports the syntax,
@@ -584,23 +585,58 @@ realPart, imagPart, magnitude :: ComplexT -> RealT
 toDouble  :: RealT -> Double                         -- for printing, and for functions such as acos
 ```
 
-The first three backends take them from `QPP.Complex`, where `RealT` is
-`Double` and `ComplexT` is `Complex Double`. The exact backend takes them from
-`QPP.Complex.Exact`. A program that is to run on all four writes `RealT`, not
-`Double`, for its lengths and probabilities. Do not import `Data.Complex`
-beside a backend: its names would clash with the exact ones.
+The exact backends take them from `QPP.Complex.Exact`, and the others from
+`QPP.Complex`, where `RealT` is `Double` and `ComplexT` is `Complex Double`. A
+program that is to run on all of them writes `RealT`, not `Double`, for its
+lengths and probabilities. Do not import `Data.Complex` beside a backend: its
+names would clash with the exact ones.
+
+### How the modules fit together
+
+Everything that evaluates programs is in `src/QPP/Semantics.hs` and the folder
+`src/QPP/Semantics/`. The classes are in `QPP.Algebra`, and the numbers in
+`QPP.Complex` and `QPP.Complex.Exact`.
+
+| Module | Contents |
+|---|---|
+| `QPP.Semantics` | what operators, measurements and programs mean, written once: `eval` has one rule for each constructor of `QOp` |
+| `QPP.Semantics.Matrix` | operators as matrices of `hmatrix`: what `⊗`, `⊕`, `adj` and the gates are |
+| `QPP.Semantics.Matrix.Generic` | the same for `Matrix c`, the matrices of any numbers |
+| `QPP.Semantics.Matrix.Exact` | the matrices of exact numbers, and conversions |
+| `QPP.Semantics.Statevector` | operators as functions on states, for both kinds of matrices |
+| `QPP.Semantics.Statevector.Exact` | the same functions on exact states |
+| `QPP.Semantics.MPS` | the rules for matrix product states |
+| `QPP.Semantics.MPS.State` | the type of these states, their compression and measurement |
+| `QPP.Semantics.MPS.Diagonal` | faster sampling of a special kind of these states |
+
+`Matrix c` holds any numbers in the class `ComplexNumber`, which has an
+instance for `Complex r` with any `RealFloat r`. So a program can be run with
+numbers that no backend has:
+
+```haskell
+import QPP
+import QPP.Complex (Complex)
+import QPP.Semantics
+import QPP.Semantics.Matrix.Generic (Matrix, basis)
+
+type M = Matrix (Complex Float)
+
+run :: Program -> [Bit] -> RNG -> (M, Outcomes, RNG)
+run program bits = evalProgWith (apply . eval) (measureWith apply) program (basis bits)
+  where apply = (∘) :: M -> M -> M
+```
 
 ### Exact amplitudes
 
 The angles of `R` and `Phase` are rational multiples of π, so every amplitude
 of a circuit is a finite sum of phases with rational coefficients,
 Σ c·e^{iπq}. The length of a state is the square root of such a sum.
-`QPP.Semantics.Exact` computes with these sums and with square roots, and never
-rounds.
+`QPP.Semantics.Statevector.Exact` and `QPP.Semantics.Matrix.Exact` compute with
+these sums and with square roots, and never round.
 
 ```haskell
 import QPP
-import QPP.Semantics.Exact        -- the only line that differs
+import QPP.Semantics.Statevector.Exact        -- the only line that differs
 
 main :: IO ()
 main = do
@@ -617,12 +653,6 @@ such numbers a, b and d. So `sqrt` is exact for every number, and `norm`,
 `magnitude` and `realPart` are too. Numbers are compared by their values, with
 `==` and `<`, however they are written. Only `toDouble` rounds.
 
-Arithmetic with roots is slow, and a state is normalized after every
-measurement. A state `StateT s v` therefore stands for v/√s. `normalize` sets s
-to ⟨v|v⟩ and takes no root, gates act on v alone, and a probability needs s but
-not its root. A root is taken when a program asks for a length, or combines two
-states with different s.
-
 Two things differ from the other backends:
 
 - **`exp`, `sin`, `log`, `**` and `pi` are errors**, because their values are
@@ -632,9 +662,11 @@ Two things differ from the other backends:
   of phases grows with the denominators of the angles, and can double with
   every new square root. The angles 1/4 and 1/8 are cheap, and 1/1009 is not.
   An angle that was converted from a `Double` has a very large denominator.
-  Programs with such angles run, but dividing by their amplitudes is an error,
-  and so is `inner ψ (apply p ψ)` for a projection p after a measurement, which
-  divides by s. `norm ψ` is not.
+  Gates with such angles can be applied, and a qubit can be measured, but
+  the state after the measurement is an error, because normalizing divides by
+  its length. Round such angles to multiples of one small fraction first, for
+  instance of 1/64 with `round (64 * angle) % 64`. Fractions with different
+  denominators need as many phases as their common denominator.
 
 ### Quantinuum's machines and simulators
 
@@ -696,6 +728,10 @@ applyOp e = apply (evalOp e)
 evalStep = evalStepWith (apply . evalOp) measure1
 evalProg = evalProgWith (apply . evalOp) measure1
 ```
+
+A backend whose operators form a type in the class `Semantics` of
+`QPP.Semantics` gets `evalOp = eval` and `measure1 = measureWith apply`, and has
+to define no more than `QPP.Semantics.Matrix` does.
 
 To have it validated, give `OpT` a `Convertible OpT CMat` instance and add
 the module to `qpp/test/BackendValidation.hs`, which compares each backend it

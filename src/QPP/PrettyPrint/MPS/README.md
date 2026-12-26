@@ -335,9 +335,10 @@ dimension as stored.
   `Sites: site 0 has 2 columns and site 1 has 1 rows`.
 - **The canonical form is read, not tested.** `Stored` marks the isometries
   by the position of `center_site`. It does not multiply any matrices. The
-  operations of `QPP.MPS` keep the center invariant (`MPSTest` checks it);
-  a value built by hand, or by `QPP.MPS.Diagonal.fromDiagMPS`, may carry a
-  `center_site` that the drawing shows without its being true.
+  operations of `QPP.Semantics.MPS.State` keep the center invariant (`MPSTest`
+  checks it); a value built by hand, or by
+  `QPP.Semantics.MPS.Diagonal.fromDiagMPS`, may carry a `center_site` that the
+  drawing shows without its being true.
 - **Printing changes nothing.** The sites are neither moved, contracted nor
   compressed.
 - **One open chain.** A site has one physical leg, for one bit. The module

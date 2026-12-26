@@ -1,250 +1,133 @@
-{-# LANGUAGE TypeFamilies #-}
+-- | The matrix semantics: an operator on n qubits is its 2^n × 2^n matrix, and
+--   a state is a column of 2^n amplitudes.
+--
+--   The matrices are those of hmatrix. "QPP.Semantics.Matrix.Exact" is the same
+--   semantics with exact numbers.
+module QPP.Semantics.Matrix
+  ( StateT, OpT, ket, evalOp, apply, applyOp
+  , measureProjection, measure1, evalStep, evalProg
+  , CMat, CVec, RMat, SparseMat(..), sparseMat
+  , module QPP.Complex
+  ) where
 
-module QPP.Semantics.Matrix (module QPP.Semantics.Matrix, module QPP.Complex) where
-
-import QPP.Syntax
+import Numeric.LinearAlgebra ((><), (?), kronecker, atIndex)
+import qualified Numeric.LinearAlgebra as H
+import QPP.Algebra (complex)
 import QPP.Complex
-import QPP.PrettyPrint.Op
-import QPP.Util
 import QPP.Semantics
-import Numeric.LinearAlgebra hiding(normalize,step,(<>)) -- the hmatrix library
-import Data.Bits(shiftL)
+import QPP.Semantics.Matrix.Generic (IsMatrix(..))
+import QPP.Syntax
+import QPP.Util (fromBits, ilog2)
 
-type CMat = Matrix ComplexT
-type CVec = Vector ComplexT
-type RMat = Matrix RealT
+type CMat = H.Matrix ComplexT
+type CVec = H.Vector ComplexT
+type RMat = H.Matrix RealT
+
+
+--------------------------------------------------------------------------------
+-- Operators and states as matrices
+--------------------------------------------------------------------------------
+
+-- Composition is the matrix product: ∘ is `<>`, which hmatrix defines.
+
+-- | The tensor product of a and b is their Kronecker product, with the entries
+--   c_{i·p+k, j·q+l} = a_{ij}·b_{kl} if b is a p×q matrix.
+instance HasTensorProduct CMat where (⊗) = kronecker
+
+-- | The direct sum has the two matrices as blocks on the diagonal.
+instance HasDirectSum CMat where a ⊕ b = H.diagBlock [a, b]
+instance HasAdjoint CMat   where adj = H.tr     -- hmatrix's name for the conjugate transpose
+instance HasQubits CMat    where n_qubits = ilog2 . H.rows
+instance Operator CMat
+
+instance HilbertSpace CMat where
+  type Scalar CMat = ComplexT
+  (.*) = H.scale
+  (.+) = (+)
+  (.-) = (-)
+  inner a b
+    | H.size a == H.size b = H.sumElements (H.conj a * b)
+    | otherwise            = error $ "inner: incompatible shapes " ++ show (H.size a) ++ " != " ++ show (H.size b)
+  norm = H.norm_2 . H.flatten
+  normalize v
+    | norm v == 0 = v
+    | otherwise   = v / H.scalar (complex (norm v) 0)     -- rounds once, and not twice as v · 1/‖v‖
+
+instance Semantics CMat where
+  identity n     = H.ident (2^n)
+  gate           = (2><2)
+  permutation ks = H.ident (2 ^ length ks) ? sourceRows ks
+
+instance IsMatrix CMat where
+  basis bits = H.assoc (2 ^ length bits, 1) 0 [((fromBits bits, 0), 1)]
+  rows       = H.rows
+  inRows d m = H.reshape (H.rows m * H.cols m `div` d) (H.flatten m)
+  transpose  = H.tr'
+  halves m   = (H.takeRows h m, H.dropRows h m) where h = H.rows m `div` 2
+  above a b  = H.reshape (H.cols a) (H.vjoin [H.flatten a, H.flatten b])
+  select is  = (? is)
+
+
+--------------------------------------------------------------------------------
+-- The names of a backend
+--------------------------------------------------------------------------------
+
 type StateT = CMat
 type OpT    = CMat
 
-{-| 
- evalOp :: Op -> CMat
- (evalOp op) evaluates the pure quantum operator op (defined in Circuit.hs) in the matrix semantics, and produces a complex matrix of dimension 2^n x 2^n (where n is the qubit-length of op)
--}
+ket :: [Bit] -> StateT
+ket = basis
+
+-- | The rules, one for each constructor of `QOp`, are those of `eval` in
+--   "QPP.Semantics". They use the operations above.
+evalOp :: QOp -> OpT
+evalOp = eval
 
 apply :: OpT -> StateT -> StateT
-apply op state = op <> state
+apply = (∘)
 
-measure1 :: (CMat, Outcomes, RNG) -> Nat -> (CMat, Outcomes, RNG)
-measure1 (state, outcomes, (r:rng)) k = let
-      n = ilog2 (rows state)
-      proj0 = measureProjection n k 0
-      proj1 = measureProjection n k 1
-
-      s0 = proj0 <> state
-      s1 = proj1 <> state
-
-      prob0 = realPart $ inner state s0
-      prob1 = realPart $ inner state s1
-
-      outcome = Bit (r >= prob0)
-      collapsed_state = normalize $ if outcome == 1 then s1 else s0
-
-      in
-          if (abs(prob1+prob0-1)>tol) then
-              error $ "Probabilities don't sum to 1: " ++ (show (prob0,prob1))
-          else
-              (collapsed_state, outcome:outcomes, rng)
-
-measure1 (_,_,[]) _ = error "No more random numbers. This never happens."
-
-  {-| bra [v0,...,v_{n-1}] (where v_j is 0 or 1) is the adjoint state <v0 v1 ... v_{n-1}|. In the matrix representation, this is a row-vector in C^{2^n}, i.e. of dimension (1 >< 2^n). -}
-ket :: [Bit] -> CMat
-ket []     = (1><1) [1]
-ket (v':vs) = let
-      v = fromIntegral (fromEnum v') :+ 0
-  in 
-      (2><1) [1-v,v] ⊗ (ket vs)
-
-evalOp :: QOp -> CMat
-evalOp op = case op of
-  Id n -> ident (2^n)
-
-  Phase q -> scalar (cisPi q)
-
-  X -> (2 >< 2) [0,1,
-                 1,0]
-
-  Y -> (2 >< 2) [0, -ii,
-                 ii, 0]
-
-  Z -> (2 >< 2) [1,0,
-                 0,-1]
-
-  H -> let s = 1/sqrt 2
-       in  s * ((2><2) [1, 1,
-                       1,-1])
-
-  SX -> let p = 0.5:+0.5
-            m = 0.5:+(-0.5)
-        in (2><2) [p, m, m, p]   -- IBM-convention SX; matches MPS/SV. SX² = X.
-
-  -- A rotation axis A is Hermitian as well as unitary, so A² = I and
-  -- exp(-iπq/2·A) = cos(πq/2)·I - i·sin(πq/2)·A. No matrix exponential is needed.
-  R axis q ->
-      let mat            = evalOp axis
-          cosine :+ sine = cisPi (q / 2)
-      in
-          (cosine :+ 0) .* ident (rows mat) .- (0 :+ sine) .* mat
-
-  Permute ks -> let
-        n    = length ks
-        dims = 1 `shiftL` n
-
-        outIndex i = fromBits $ map (toBits' n i !!) ks   -- output bits in order [b_{ks0},..,b_{ks(n-1)}]
-
-        indices = [ (outIndex i, i) | i <- [0..dims-1] ]
-    in assoc (dims,dims) (0 :+ 0) (zip indices (replicate dims (1 :+ 0)))
-                                          
-  C op1          ->  let 
-                          mop = evalOp op1
-                          mI  = ident (rows mop)
-                      in
-                          mI <+> mop -- |0><0| ⊗ I^n + |1><1| ⊗ op1
-  
-  Tensor    op1 op2 -> (evalOp op1)  ⊗  (evalOp op2)
-  Compose   op1 op2 | (op_qubits op1 == op_qubits op2) -> (evalOp op1)  ∘  (evalOp op2)  
-                    | otherwise -> error $ 
-                     "\n\nDim-mismatch: " ++ showOp op1 ++ " ∘ " ++ showOp op2 ++ "\n"
-  DirectSum op1 op2 | (op_qubits op1 == op_qubits op2) -> (evalOp op1)  <+> (evalOp op2)  
-                    | otherwise -> error $ 
-                     "\n\nDim-mismatch: " ++ showOp op1 ++ "<+>" ++ showOp op2 ++ "\n"
-  Adjoint op1       -> adj $ evalOp op1
-
-
--- | @applyOp e ψ@ applies the operator @e@ to the state ψ: it is
---   @apply (evalOp e) ψ@. A state on another number of qubits is an error
---   that names the operator (the matrix product alone would fail with a
---   dimension error of hmatrix).
 applyOp :: QOp -> StateT -> StateT
-applyOp op st
-  | n_qubits op == n_qubits st = apply (evalOp op) st
-  | otherwise = error $ "Dim-mismatch between " ++ showOp op ++ " and n=" ++ show (n_qubits st)
+applyOp = apply . evalOp
+
+measureProjection :: Nat -> Nat -> Bit -> OpT
+measureProjection = projection
+
+measure1 :: (StateT, Outcomes, RNG) -> Nat -> (StateT, Outcomes, RNG)
+measure1 = measureWith apply
 
 evalStep :: (StateT, Outcomes, RNG) -> Step -> (StateT, Outcomes, RNG)
 evalStep = evalStepWith applyOp measure1
 
-  -- | evalProg simply executes a program step by step
 evalProg :: Program -> StateT -> RNG -> (StateT, Outcomes, RNG)
 evalProg = evalProgWith applyOp measure1
 
 
+--------------------------------------------------------------------------------
+-- Lists of the entries that are not zero
+--------------------------------------------------------------------------------
 
-{-| measure1 measures a single qubit, projecting the state on the subspace corresponding to the 
-    outcome, and prepends the outcome to the list of outcomes -}
- 
+-- | TODO: 1) SparseMat t, 2) Useful functions for SparseMat
+data SparseMat = SparseMat ((Integer,Integer), [((Integer,Integer), ComplexT)])
+   deriving (Show,Eq)
 
-{-|
- - The tensor product of two operators in matrix representation a :: (m><n) and b :: (p><q) is the kronecker product c :: (m*p >< n*q) with entries c_{i*p+k, j*q+l} = a_{ij}*b_{kl} 
-
- - The direct sum of two operators in matrix representation a :: (m><n) and b :: (p><q) is the block-diagonal matrix c :: ((m+p) >< (n+q)) with a and b as blocks. Note that the additive dimension necessitates that a and b have the same dimensions for it to be realizable on qubits. 
-
- - The operator adjoint in matrix representation is the conjugate transpose.
--}    
-
-instance HasTensorProduct CMat where (⊗) = kronecker
-instance HasAdjoint CMat where adj = tr -- HMatrix confusingly defines conjugate transpose as 'tr' 
-instance HasQubits CMat where  n_qubits op = ilog2 (rows op)
-instance HasDirectSum CMat where
-    (⊕) a b = fromBlocks [[a, zeros (rows a) (cols b)],
-                          [zeros (rows b) (cols a), b]]
-
-instance Operator CMat
-
-{-| We implement ket-states as (n >< 1) matrices (= column vectors), and bra-states as (1 >< n) matrices (= row vectors). Thus StateT inherits the operator operations (recall that states
-are also linear operators by Riesz representation), but we can also treat them like vectors,
-so we implement the VectorSpace operations. -}
-instance HilbertSpace CMat where
-    type Scalar  CMat = ComplexT
-    type Realnum CMat = RealT
-
-    (.*) = scale
-    (.+) a b = a+b
-    (.-) a b = a-b
-
-    -- | inner a b is the usual dot product, with the adjoint coefficients complex conjugated
-    inner a b = let 
-            (m,n,p,q) = (rows a, cols a, rows b, cols b) 
-        in
-            if (m,n) == (p,q) then 
-                sumElements (conj a * b)        
-            else 
-                error $ "inner: incompatible shapes " ++ (show (m,n)) ++ " != " ++ (show (p,q))
-
-    norm x = sqrt (realPart (inner x x))
-
-    normalize :: CMat -> CMat
-    normalize s = let 
-          n = (norm_2 (flatten s))
-        in 
-          if (n < tol) then s 
-          else              s / scalar (n :+ 0)
-
-
-{-|
- measureProjection n k result 
- 
-Builds the projection operator onto the subspace of C^{2^n} in which qubit k has value 'result'.
- 
-Construction of the operator:
-I ⨷ ... ⨷ I ⨷ P ⨷ I ⨷ ... ⨷ I 
-\-- k-1 --/                   /
- \------------ n ------------/
--}
-measureProjection :: Int -> Int -> Bit -> CMat
-measureProjection n k v' = let
-        v = fromIntegral (fromEnum v') :+ 0
-        p = (2><2) [1-v,0,
-                    0,  v]
-    in
-        evalOp(Id k) ⊗ p ⊗ evalOp (Id (n-k-1))
-
--- Auxiliary definitions -- move to internal module?
--- (The numerical tolerance `tol` is shared by all backends and lives in QPP.Semantics.)
-ii, one :: ComplexT
-ii  = 0 :+ 1 
-one = 1     
-
-zeros :: Int -> Int -> CMat
-zeros m n = konst 0 (m,n)
-
-        
-
-
--- apply :: Op -> Vector -> Vector -- How do define abstract state instead, for easy backend switching?
-
-realM, imagM :: CMat -> RMat
-realM m = cmap realPart m
-imagM m = cmap imagPart m
-
-realMI, imagMI :: CMat -> [[Int]]
-realMI = map (map (floor.realPart)) . toLists 
-imagMI = map (map (floor.imagPart)) . toLists 
-
-{-| sparseMat takes an (m >< n) matrix and returns ((m,n), nonzeros) where nonzeros is a list of every nonzero index paired with the corresponding value. -}
+-- | The entries of a row or a column that are not zero, with their indices.
 sparseMat :: CMat -> SparseMat
-sparseMat mat = 
-    let 
-        (m,n) = (rows mat, cols mat) 
-        full_list = case (m,n) of
-            (1,1) -> []
-            (_,1) -> [((fromIntegral i,0), mat `atIndex` (i,0)) | i <- [0..m-1]]
-            (1,_) -> [((0,fromIntegral j), mat `atIndex` (0,j)) | j <- [0..n-1]]
-            _     -> error $ show "Use sparseOp for operators"
-    in
-        SparseMat ((fromIntegral m, fromIntegral n), filter (\(_,v) -> (magnitude v > tol)) full_list)
-
+sparseMat mat
+  | (m, n) == (1, 1) = SparseMat ((1, 1), [])
+  | m == 1 || n == 1 = SparseMat (index (m, n), nonzero)
+  | otherwise        = error "Use sparseOp for operators"
+  where
+    (m, n)       = H.size mat
+    index (i, j) = (fromIntegral i, fromIntegral j)
+    nonzero      = [ (index (i, j), z) | i <- [0 .. m-1], j <- [0 .. n-1]
+                                       , let z = mat `atIndex` (i, j), magnitude z > tol ]
 
 instance Convertible CMat SparseMat where
-    to mat = sparseMat mat
+  to     = sparseMat
+  from _ = error "CMat from SparseMat: not implemented yet."
 
-    from _ = error "CMat from SparseMat: not implemented yet."
-
--- | Identity Convertible instance. Exists so backend-agnostic user code can write
---   `to (evalOp op) :: CMat` uniformly across backends — in this backend OpT is already
---   CMat, so this is a no-op; in lambda backends (MPS, Statevector) the same call dispatches
---   to a canonical-basis materialization. `Convertible t CMat` is also what the dense
---   pretty-printers (`showCMat`, `printM`) require of a state.
+-- | With this instance, @to (evalOp e) :: CMat@ is the matrix of e in every
+--   backend.
 instance Convertible CMat CMat where
-    to   = id
-    from = id
-        
+  to   = id
+  from = id

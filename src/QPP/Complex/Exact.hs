@@ -23,7 +23,8 @@ module QPP.Complex.Exact
 import Data.List (intercalate, maximumBy)
 import Data.Ratio (numerator, denominator)
 import QPP.Cyclo
-import QPP.Syntax (HasAdjoint(..))
+import QPP.Algebra (HasAdjoint(..))
+import qualified QPP.Algebra as Algebra
 
 -- | @Quad d a b@ is a + b√d. The roots in d, a and b come before √d in the
 --   order `spelling`.
@@ -99,6 +100,12 @@ quad d a b        = within (phases z) z
 instance HasAdjoint ComplexT where
   adj (Base x)     = Base (adj x)
   adj (Quad d a b) = Quad d (adj a) (adj b)
+
+instance Algebra.ComplexNumber ComplexT where
+  type Realnum ComplexT = RealT
+  complex  = (:+)
+  realPart = realPart
+  cisPi    = cisPi
 
 -- | The absolute value and the sign of a real number are not those of
 --   `ComplexT`, which take a root.

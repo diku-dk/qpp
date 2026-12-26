@@ -6,10 +6,13 @@
 --   the backend modules below it, rewriting in "QPP.Rewrite".
 --
 --   `Bit`, the classical bit of `Initialize` and `Outcomes`, is defined in
---   "QPP.Bit" and re-exported from here.
-module QPP.Syntax (module QPP.Syntax, module QPP.Bit) where
+--   "QPP.Bit", and the operations ⊗, ⊕, ∘ and adj in "QPP.Algebra". Both are
+--   re-exported from here, except for the functions on numbers: a backend
+--   brings its own.
+module QPP.Syntax (module QPP.Syntax, module QPP.Algebra, module QPP.Bit) where
 import Data.Bits(shiftL)
 import qualified Data.Set as S
+import QPP.Algebra hiding (complex, realPart, cisPi)
 import QPP.Util(permInvert, permSupport)
 import QPP.Bit
 
@@ -55,47 +58,6 @@ data Step
 --------------------------------------------------------------------------------
 -- Operator interfaces and instances
 --------------------------------------------------------------------------------
--- Shared by the symbolic QOp and by every concrete semantics (matrices,
--- state vectors, tensor networks, stabilizers), so the same program text
--- works against any of them.
-
-class HasTensorProduct o where -- Allows us to write a <.> b and a ⊗ b for tensor products
-  (⊗) :: o -> o -> o
-
-  (<.>) :: o -> o -> o
-  (<.>) = (⊗)
-
-class HasDirectSum o where -- Allows us to write a <+> b and a ⊕ b for direct sums
-  (⊕) :: o -> o -> o
-
-  (<+>) :: o -> o -> o
-  (<+>) = (⊕)
-
-class HasAdjoint o where adj :: o -> o       -- adj a is the adjoint of a
-class HasQubits o where n_qubits :: o -> Nat -- n_qubits a is the number of qubits a acts on
-
-{-| The Operator type class allows us to work with both the Op symbolic operators, and concrete semantics (e.g. matrices, tensor networks, stabilizers) using the same syntax. I.e., no matter which representation we're working with, we can use the same code to compose, tensor, take adjoints, etc.
-
-The operators form a Semigroup under composition, so we inherit Haskell's standard composition operator <>. Note that a<>b = a∘b means "first apply b, then a".
--}
--- ANCHOR: operator-class
-class (Semigroup o, HasTensorProduct o, HasDirectSum o, HasAdjoint o)
-    => Operator o where
-  -- Compose is Haskell's semigroup operator <> with synonym ∘ for math order 
-  -- and >: for left-to-right.
-  -- Direct sum: UTF ⊕, ASCII <+>
-  -- Tensor product: UTF ⊗, ASCII <.>
-
-  -- Syntactic sugar in Unicode and ASCII
-  (∘),(>:) :: o -> o -> o
-  (∘)   = (<>)         -- right-to-left composition (math operator order)
-  (>:) a b = b ∘ a   -- left-to-right composition
--- ANCHOR_END: operator-class
-
-infixr 8 ⊗, <.>
-infixr 7 ⊕, <+>
-infixr 6 ∘, >:
-
 -- Define the QOp constructors that implement the Operator typeclass.
 instance Semigroup QOp where        (<>) = Compose
 instance HasTensorProduct QOp where (⊗) = Tensor
@@ -111,30 +73,6 @@ instance Operator QOp
 
 type Outcomes = [Bit]      -- head = most recent
 type RNG      = [Double]   -- infinite stream in [0,1)
-
-{-| We define a HilbertSpace typeclass, which we will use for states.
-    The tensor product is inherited from HasTensorProduct.
-    The scalars are the complex numbers of the backend, and lengths are its real numbers:
-    rounded ones ("QPP.Complex") or exact ones ("QPP.Complex.Exact").
- -}
--- ANCHOR: hilbertspace-class
-class (Floating (Scalar v), Floating (Realnum v), Ord (Realnum v), HasTensorProduct v)
-    => HilbertSpace v where
-  type Scalar  v              -- Complex numbers
-  type Realnum v              -- Real numbers
-
-  (.*)  :: Scalar v -> v -> v -- Scalar-vector multiplication
-  (.+)  :: v -> v -> v        -- Vector-vector addition
-  (.-)  :: v -> v -> v        -- Vector-vector subtraction
-
-  inner     :: v -> v -> Scalar v -- Inner product
-  normalize :: v -> v
-  norm      :: v -> Realnum v     -- Vector 2-norm
--- ANCHOR_END: hilbertspace-class
-
-infixr 8 .*
-infixr 7 .+, .-
-
 
 --------------------------------------------------------------------------------
 -- Convenient notation

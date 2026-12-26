@@ -5,7 +5,7 @@
 --   (and in particular not on "QPP.Syntax"), so that syntax and semantics
 --   modules can import it freely. QOp-level analysis lives in "QPP.Syntax", the
 --   shared backend interpreter in "QPP.Semantics", and the hmatrix
---   block-splitting helpers in "QPP.MPS" (their only consumer).
+--   block-splitting helpers in "QPP.Semantics.MPS.State" (their only consumer).
 module QPP.Util where
 
 import QPP.Bit (Bit)

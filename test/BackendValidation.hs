@@ -3,15 +3,20 @@ module Main where
 
 import QPP
 import QPP.Util (permInvert)
-import QPP.Semantics (Convertible(..))
-import qualified QPP.Semantics.Exact       as EX
-import qualified QPP.Semantics.Matrix      as MS
-import qualified QPP.Semantics.MPS         as MPS
-import qualified QPP.Semantics.Statevector as SV
+import QPP.Complex (ComplexT)
+import QPP.Semantics (Convertible(..), eval, evalProgWith, identity, measureWith)
+import QPP.Semantics.Matrix.Generic (Matrix(..), basis)
+import QPP.Semantics.Statevector (Action, act)
+import qualified QPP.Semantics.Matrix            as MS
+import qualified QPP.Semantics.Matrix.Exact      as MSX
+import qualified QPP.Semantics.MPS               as MPS
+import qualified QPP.Semantics.Statevector       as SV
+import qualified QPP.Semantics.Statevector.Exact as SVX
 import QPP.Semantics.Matrix (CMat)
 import Programs.QFT (qft)
 
 import Control.Exception (ErrorCall, evaluate, try)
+import Data.Foldable (toList)
 import Numeric.LinearAlgebra (rows)
 import qualified Numeric.LinearAlgebra as H
 
@@ -39,15 +44,32 @@ prop_sv_matches_ms (RandomQOp _ op) =
       msv  = to (SV.evalOp op) :: CMat
   in mref ~~ msv
 
--- | The rounded matrix of the Exact validator is that of the Matrix backend's evalOp.
+-- | The rounded matrices of the exact backends are those of the Matrix backend's evalOp.
 prop_exact_matches_ms :: RandomQOp -> Property
 prop_exact_matches_ms (RandomQOp _ op) =
   let mref = MS.evalOp op
-      mex  = to (EX.evalOp op) :: CMat
-  in mref ~~ mex
+  in mref ~~ to (MSX.evalOp op) .&&. mref ~~ to (SVX.evalOp op)
+
+-- | Our matrices for any numbers, with the numbers of hmatrix's, give the same
+--   operators and programs, as matrices and as functions.
+prop_matrices_of_any_numbers :: RandomQOp -> Property
+prop_matrices_of_any_numbers (RandomQOp n op) =
+  forAll (vectorOf n (elements [0, 1])) $ \bits ->
+  forAll (infiniteListOf (choose (0, 0.999999))) $ \rng ->
+    let program          = [Unitary op, Measure [0 .. n-1], Unitary op]
+        (ref, os, _)     = MS.evalProg program (MS.ket bits) rng
+        (ψ, os', _)      = evalProgWith (times . eval) (measureWith times) program (basis bits) rng
+        (φ, os'', _)     = evalProgWith (act . eval) (measureWith apply) program (basis bits) rng
+    in conjoin [ MS.evalOp op ~~ dense (eval op), MS.evalOp op ~~ dense (act (eval op) (identity n))
+               , ref ~~ dense ψ, ref ~~ dense φ, os === os', os === os'' ]
+  where
+    times = (∘) :: Matrix ComplexT -> Matrix ComplexT -> Matrix ComplexT
+    apply = act :: Action (Matrix ComplexT) -> Matrix ComplexT -> Matrix ComplexT
+    dense :: Matrix ComplexT -> CMat
+    dense m = (height m H.>< width m) (toList (entries m))
 
 -- | `applyOp` is a name of every backend, with @applyOp e = apply (evalOp e)@,
---   and on the same basis state the four backends give the same state.
+--   and on the same basis state all backends give the same state.
 prop_applyOp :: RandomQOp -> Property
 prop_applyOp (RandomQOp n op) =
   forAll (vectorOf n (elements [0, 1])) $ \bits ->
@@ -59,8 +81,9 @@ prop_applyOp (RandomQOp n op) =
          , SV.apply (SV.evalOp op) (SV.ket bits)
          , dense (MPS.applyOp op (MPS.ket bits))
          , dense (MPS.apply (MPS.evalOp op) (MPS.ket bits))
-         , to (EX.applyOp op (EX.ket bits))
-         , to (EX.apply (EX.evalOp op) (EX.ket bits))
+         , to (MSX.applyOp op (MSX.ket bits))
+         , to (SVX.applyOp op (SVX.ket bits))
+         , to (SVX.apply (SVX.evalOp op) (SVX.ket bits))
          ]
 
 -- | MPS evalOp output is unitary: M · M† = I.
@@ -110,7 +133,7 @@ prop_angle_periods :: RotGen -> Property
 prop_angle_periods (RotGen _ ax θ) =
   forAll (choose (-10 ^ (12 :: Int), 10 ^ (12 :: Int))) $ \k ->
     let turns       = fromInteger k :: Rational
-        backends op = [ MS.evalOp op, to (MPS.evalOp op), to (SV.evalOp op), to (EX.evalOp op) ] :: [CMat]
+        backends op = [ MS.evalOp op, to (MPS.evalOp op), to (SV.evalOp op), to (MSX.evalOp op), to (SVX.evalOp op) ] :: [CMat]
         same a b    = conjoin (zipWith (~~) (backends a) (backends b))
     in counterexample ("k = " ++ show k) $
          same (R ax (θ + 4 * turns)) (R ax θ)
@@ -127,16 +150,14 @@ prop_permute_inverse (Perm p) =
 -- Unit tests (fixed cases for regression coverage)
 ------------------------------------------------------------------------
 
--- | Compare op's matrix across all four backends.
+-- | Compare op's matrix across all backends.
 caseAllBackends :: String -> QOp -> TestTree
 caseAllBackends lbl op = testCase lbl $ do
   let mref = MS.evalOp op
-      mmps = to (MPS.evalOp op) :: CMat
-      msv  = to (SV.evalOp op)  :: CMat
-      mex  = to (EX.evalOp op)  :: CMat
-  assertClose ("MPS vs MS: " ++ lbl) mref mmps
-  assertClose ("SV  vs MS: " ++ lbl) mref msv
-  assertClose ("EX  vs MS: " ++ lbl) mref mex
+  assertClose ("MPS vs MS: " ++ lbl) mref (to (MPS.evalOp op))
+  assertClose ("SV  vs MS: " ++ lbl) mref (to (SV.evalOp op))
+  assertClose ("MSX vs MS: " ++ lbl) mref (to (MSX.evalOp op))
+  assertClose ("SVX vs MS: " ++ lbl) mref (to (SVX.evalOp op))
 
 primTests :: TestTree
 primTests = testGroup "Primitives"
@@ -274,10 +295,11 @@ fixedTests = testGroup "Fixed cases"
 --   than its operator.
 arityTests :: TestTree
 arityTests = testGroup "applyOp rejects a state of another size"
-  [ testCase "Matrix"      $ rejected (MS.applyOp  (C X) (MS.ket  [0, 0, 0]))
-  , testCase "Statevector" $ rejected (SV.applyOp  (C X) (SV.ket  [0, 0, 0]))
-  , testCase "MPS"         $ rejected (MPS.applyOp (C X) (MPS.ket [0, 0, 0]))
-  , testCase "Exact"       $ rejected (EX.applyOp  (C X) (EX.ket  [0, 0, 0]))
+  [ testCase "Matrix"            $ rejected (MS.applyOp  (C X) (MS.ket  [0, 0, 0]))
+  , testCase "Statevector"       $ rejected (SV.applyOp  (C X) (SV.ket  [0, 0, 0]))
+  , testCase "MPS"               $ rejected (MPS.applyOp (C X) (MPS.ket [0, 0, 0]))
+  , testCase "Matrix.Exact"      $ rejected (MSX.applyOp (C X) (MSX.ket [0, 0, 0]))
+  , testCase "Statevector.Exact" $ rejected (SVX.applyOp (C X) (SVX.ket [0, 0, 0]))
   ]
   where
     rejected :: a -> Assertion
@@ -291,7 +313,7 @@ arityTests = testGroup "applyOp rejects a state of another size"
 -- Property suite
 ------------------------------------------------------------------------
 
--- | Use a modest number of tests since each evaluates 4 backends + ≤ 16 columns.
+-- | Use a modest number of tests since each evaluates 5 backends + ≤ 16 columns.
 qcOpts :: TestTree -> TestTree
 qcOpts = localOption (QuickCheckTests 50) . localOption (QuickCheckMaxSize 5)
 
@@ -299,7 +321,8 @@ propTests :: TestTree
 propTests = qcOpts $ testGroup "Properties"
   [ testProperty "MPS matches MS"           prop_mps_matches_ms
   , testProperty "SV  matches MS"           prop_sv_matches_ms
-  , testProperty "Exact matches MS"         prop_exact_matches_ms
+  , testProperty "MSX, SVX match MS"        prop_exact_matches_ms
+  , testProperty "matrices of any numbers match MS" prop_matrices_of_any_numbers
   , testProperty "applyOp e = apply (evalOp e), the same in every backend" prop_applyOp
   , testProperty "MPS output is unitary"    prop_unitary_mps
   , testProperty "op ∘ adj op = I (MPS)"    prop_inverse_mps

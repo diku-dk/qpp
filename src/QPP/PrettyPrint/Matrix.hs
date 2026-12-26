@@ -1,8 +1,8 @@
 module QPP.PrettyPrint.Matrix where
 
 import QPP.Complex(ComplexT, RealT)
-import QPP.Semantics(SparseMat(..),Convertible(..))
-import QPP.Semantics.Matrix(CMat,RMat)
+import QPP.Semantics(Convertible(..))
+import QPP.Semantics.Matrix(CMat,RMat,SparseMat(..))
 import QPP.Util(toBits', integerlog2)
 import Numeric.LinearAlgebra
 import Data.List (transpose, intercalate)
