@@ -23,12 +23,13 @@ functions in a HUGR file, `showGuppy` as a Python module for guppy, and
 `QPP.Semantics.Matrix.Exact` and `QPP.Semantics.Statevector.Exact` are the
 matrix and the state-vector backend without rounding. Their amplitudes are built
 from cyclotomic numbers, Σ c·e^{iπq} with rational c and q (the new module
-`QPP.Cyclo`), and from square roots of positive real numbers (the new module
-`QPP.Complex.Exact`). Two numbers, states or operators are equal exactly when
-`==` says so. They have the names of the other backends, so a program changes to
-them with one import line. Their states are of the type `ExactState`, a vector v
-with a number s, which stands for v/√s. The README section "Exact amplitudes"
-lists what differs.
+`QPP.Cyclo`), and from square roots of positive real numbers. A number is a
+fraction of two of these (the new module `QPP.Complex.Exact`), and a state or
+an operator is a matrix of them over one denominator. So no quotient is
+written out, and normalizing a state changes its denominator only. Two numbers,
+states or operators are equal exactly when `==` says so. They have the names of
+the other backends, so a program changes to them with one import line. The
+README section "Exact amplitudes" lists what differs.
 
 To make this possible, the numbers now come with the backend and not with the
 syntax. Every backend exports `ComplexT`, `RealT`, `:+`, `realPart`,

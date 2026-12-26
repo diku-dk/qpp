@@ -72,11 +72,12 @@ library
       -- The numbers of the backends, rounded and exact:
       QPP.Complex
       QPP.Complex.Exact
+      QPP.Complex.Exact.Fraction
+      QPP.Complex.Exact.Radical
       QPP.Cyclo
       -- What operators, measurements and programs mean, for any numbers:
       QPP.Semantics
       -- States with exact numbers, for matrices and state vectors:
-      QPP.Semantics.ExactState
       -- Operators as matrices:
       QPP.Semantics.Matrix
       QPP.Semantics.Matrix.Generic

@@ -23,7 +23,7 @@ module QPP.Semantics.Statevector
 import QPP.Complex
 import QPP.Semantics
 import QPP.Semantics.Matrix (CMat)
-import QPP.Semantics.Matrix.Generic (IsMatrix(..))
+import QPP.Semantics.Matrix.Generic (IsMatrix(..), Rows(..))
 import QPP.Syntax
 
 

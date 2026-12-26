@@ -10,11 +10,14 @@
 module Main where
 
 import QPP
-import QPP.Semantics (Convertible(..), identity)
+import QPP.Semantics (Convertible(..), gate, identity)
 import QPP.Semantics.Statevector.Exact
 import QPP.Semantics.Matrix (CMat)
 import qualified QPP.Complex as Rounded
+import QPP.Complex.Exact.Fraction (Fraction(..))
+import QPP.Complex.Exact.Radical (Radical(..))
 import qualified QPP.Semantics.Matrix.Exact as MSX
+import qualified QPP.Semantics.Matrix.Generic as Generic
 import qualified QPP.Semantics.Statevector as SV
 import Programs.QFT (qft)
 
@@ -30,7 +33,8 @@ import Generators
 
 main :: IO ()
 main = defaultMain $ testGroup "ExactTest"
-  [ numberTests, rootTests, partTests, limitTests, circuitTests, stateTests, programTests ]
+  [ numberTests, rootTests, partTests, limitTests, circuitTests, stateTests, fractionTests
+  , programTests ]
 
 --------------------------------------------------------------------------------
 -- Numbers
@@ -183,9 +187,7 @@ isNear a b = assertBool (show a ++ " is not " ++ show b) (abs (a - b) <= 1e-15 *
 -- | An error has to come soon, too: each case has five seconds.
 limitTests :: TestTree
 limitTests = localOption (mkTimeout 5000000) $ testGroup "The limit of 4096 terms"
-  [ fails "1 / (1 + cisPi (1/8192))" "4096 terms" (1 / (1 + cisPi (1/8192)))
-  , fails "1 / (3 + cisPi 0.1)"      "4096 terms" (1 / (3 + tenth))
-  , fails "a root of unity with 5760 terms" "4096 terms" (cisPi (-12673/15015))
+  [ fails "a root of unity with 5760 terms" "4096 terms" (cisPi (-12673/15015))
   , fails "the sum of the roots of 13 primes, to the power 13" "4096 terms" $
       sum (map sqrt [3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43]) ^ (13 :: Int) / (1 :: RealT)
   , testCase "the denominator of an angle is not limited" $ do
@@ -193,6 +195,14 @@ limitTests = localOption (mkTimeout 5000000) $ testGroup "The limit of 4096 term
       let w = cisPi (1 - 1 / (2^(61 :: Int) - 1))         -- a prime denominator
       w * adj w @?= 1
   , testCase "s / s == 1 for every s" $ let s = 3 + tenth in s / s @?= 1
+  , testCase "a quotient is not written out, so it can have any angles" $ do
+      let (z, w) = (1 + cisPi (1/8192), 3 + tenth)
+      (z * recip z, w * recip w) @?= (1, 1)
+      (1 / z + 1 / w) * (z * w) @?= z + w
+      recip (recip w) @?= w
+  -- The entries of a state have one denominator, and here it is a product of 8.
+  , fails "a state whose amplitudes are 8 unrelated quotients" "4096 terms" $
+      foldr1 (.+) [ (1 / (2 + cisPi (1 / 8^j))) .* ket (bitsOf 3 (j - 1)) | j <- [1 .. 8] ]
   ]
   where tenth = cisPi (toRational (0.1 :: Double))
 
@@ -256,6 +266,10 @@ stateTests = small $ testGroup "States"
       (1 / (norm ψ :+ 0)) .* ψ @?= φ
       inner φ (apply (measureProjection 2 0 0) φ) @?= 4 / (6 + sqrt 2)
       inner φ (applyOp (Z ⊗ I) φ) @?= (2 - sqrt 2) / (6 + sqrt 2)
+  , testCase "a state is shown as its numerators, and their denominator once" $ do
+      show (normalize (ket [0] .+ 2 .* ket [1])) @?= "1\n2\ndivided by sqrt(5)"
+      show (normalize (ket [0] .+ applyOp H (ket [0]))) @?= "1 + 1/2*sqrt(2)\n1/2*sqrt(2)    \ndivided by sqrt(2 + sqrt(2))"
+      show (applyOp H (ket [0])) @?= "1/2*sqrt(2)\n1/2*sqrt(2)"
   , testCase "states of different lengths" $ do
       let bisector = normalize (ket [0] .+ applyOp H (ket [0]))
       inner (ket [0]) bisector @?= (cosPi (1/8) :+ 0)
@@ -266,6 +280,59 @@ stateTests = small $ testGroup "States"
 
 genBits :: Int -> Gen [Bit]
 genBits n = vectorOf n (elements [0, 1])
+
+--------------------------------------------------------------------------------
+-- One denominator
+--------------------------------------------------------------------------------
+
+-- | A state or an operator is a matrix u of numbers without division, over one
+--   denominator d. These tests look at u and d themselves. The backends are
+--   fast because a circuit computes with cyclotomic numbers in u and leaves d
+--   as it is written, and that is what is checked here.
+fractionTests :: TestTree
+fractionTests = small $ testGroup "One denominator for a matrix"
+  [ testProperty "a circuit has the denominator 1, as an operator and on a state" $ \(RandomQOp n u) ->
+      forAll (genBits n) $ \bits ->
+        denominator (MSX.evalOp u) == 1 && denominator (applyOp u (ket bits)) == 1
+  , testProperty "a circuit leaves the denominator of a state as it is written" $ \(RandomQOp n u) ->
+      forAll (genBits n) $ \bits -> forAll (choose (0, n-1)) $ \k -> forAll (elements [0, 1]) $ \c ->
+        let ψ = normalize (apply (measureProjection n k c) (applyOp u (ket bits)))
+        in denominator (applyOp (adj u) ψ) == denominator ψ
+             && denominator (MSX.applyOp (adj u) ψ) == denominator ψ
+  , testProperty "a program with measurements keeps the numerators cyclotomic" $ \(RandomQOp n u) ->
+      forAll (genBits n) $ \bits -> forAll (infiniteListOf (choose (0, 0.999999))) $ \rng ->
+        let program   = [ Unitary u, Measure [0], Unitary u, Measure [n-1], Unitary (adj u) ]
+            (ψ, _, _) = evalProg program (ket bits) rng
+        in cyclotomic ψ
+  , testCase "32 controlled Hadamards" $ do
+      let plus = applyOp (H ⊗ I) (ket [0,0])
+          ψ    = applyOp (foldr1 (∘) (replicate 32 (C H))) plus
+      assertBool "the denominator is 1" (denominator ψ == 1)
+      ψ @?= plus
+  , testCase "a denominator times 1 is written as it was" $ do
+      let d = denominator (normalize (ket [0] .+ sqrt (1/3) .* ket [0] .+ sqrt (2/3) .* ket [1]))
+      assertBool "it has a root in a root" (not (isBase d))
+      assertBool "" (1 * d == d && d * 1 == d)
+  , testCase "states with one denominator are added without multiplying it" $ do
+      let ψ = normalize (ket [0] .+ 2 .* ket [1])
+      assertBool "" (denominator (ψ .+ applyOp X ψ) == denominator ψ)
+      ψ .+ applyOp X ψ @?= sqrt (18/5) .* applyOp H (ket [0])
+  , testCase "a gate of four numbers with different denominators" $ do
+      let zs = [ 1 / (2 + cisPi (1/7)), 1 / sqrt (2 + sqrt 2), 3, cisPi (1/3) / (1 + sqrt 5) ]
+          g  = gate zs :: MSX.OpT
+      [ inner (ket [r]) (MSX.apply g (ket [c])) | r <- [0, 1], c <- [0, 1] ] @?= zs
+  , testCase "the direct sum of operators with different denominators" $ do
+      let a = (1 / sqrt (2 + sqrt 2)) .* MSX.evalOp H
+          b = (1 / (2 + cisPi (1/7))) .* MSX.evalOp (R Y (1/3))
+          entry u x y = inner (ket x) (MSX.apply u (ket y))
+      [ entry (a ⊕ b) [0, x] [0, y] | x <- [0, 1], y <- [0, 1] ] @?= [ entry a [x] [y] | x <- [0, 1], y <- [0, 1] ]
+      [ entry (a ⊕ b) [1, x] [1, y] | x <- [0, 1], y <- [0, 1] ] @?= [ entry b [x] [y] | x <- [0, 1], y <- [0, 1] ]
+  ]
+  where
+    denominator (_ :/ d) = d
+    cyclotomic (u :/ _)  = all isBase (Generic.entries u)
+    isBase (Base _)      = True
+    isBase _             = False
 
 --------------------------------------------------------------------------------
 -- Programs
@@ -315,8 +382,10 @@ programTests = small $ testGroup "Programs"
           (ψ, φ)       = (measured samples, measured (map (1 -) samples))
       assertBool "ψ + φ" ((to (ψ .+ φ) :: CMat) ≈≈ (to ψ .+ to φ))
       ψ .+ φ .- φ @?= ψ
-  , fails "an amplitude of such a state" "4096 terms" $
-      let (ψ, _, _) = evalProg coins (ket [0,0]) samples in inner (ket [1,0] .+ ket [0,0]) ψ
+  , testCase "an amplitude of such a state" $ do
+      -- Every second round returns qubit 1 to |0⟩, and all four outcomes are 1.
+      let (ψ, _, _) = evalProg coins (ket [0,0]) samples
+      inner (ket [1,0] .+ ket [0,0]) ψ @?= 1
   ]
   where
     a ≈≈ b  = norm (a .- b) < 1e-12

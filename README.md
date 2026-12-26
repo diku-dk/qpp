@@ -595,15 +595,16 @@ names would clash with the exact ones.
 
 Everything that evaluates programs is in `src/QPP/Semantics.hs` and the folder
 `src/QPP/Semantics/`. The classes are in `QPP.Algebra`, and the numbers in
-`QPP.Complex` and `QPP.Complex.Exact`.
+`QPP.Complex` and `QPP.Complex.Exact`. An exact number is a fraction:
+`QPP.Complex.Exact.Radical` has the numerators and denominators, and
+`QPP.Complex.Exact.Fraction` the rules for fractions of numbers and of matrices.
 
 | Module | Contents |
 |---|---|
 | `QPP.Semantics` | what operators, measurements and programs mean, written once: `eval` has one rule for each constructor of `QOp` |
-| `QPP.Semantics.ExactState` | the states of the exact backends: a vector with its length beside it |
 | `QPP.Semantics.Matrix` | operators as matrices of `hmatrix`: what `⊗`, `⊕`, `adj` and the gates are |
 | `QPP.Semantics.Matrix.Generic` | the same for `Matrix c`, the matrices of any numbers |
-| `QPP.Semantics.Matrix.Exact` | the matrices of exact numbers, and conversions |
+| `QPP.Semantics.Matrix.Exact` | the matrices of exact numbers, with one denominator for all entries, and conversions |
 | `QPP.Semantics.Statevector` | operators as functions on states, for both kinds of matrices |
 | `QPP.Semantics.Statevector.Exact` | the same functions on exact states |
 | `QPP.Semantics.MPS` | the rules for matrix product states |
@@ -650,30 +651,36 @@ main = do
   print (norm φ == 2 * cosPi (1/8), toDouble (norm φ))    -- (True,1.8477590650225735)
 ```
 
-A real number is a real cyclotomic number, or a + b√d with
-such numbers a, b and d. So `sqrt` is exact for every number, and `norm`,
-`magnitude` and `realPart` are too. Numbers are compared by their values, with
-`==` and `<`, however they are written. Only `toDouble` rounds.
+A number is a fraction of two numbers that are each a cyclotomic number, or
+a + b√d with such numbers a, b and d. So every quotient is exact, `sqrt` is
+exact for every number, and `norm`, `magnitude` and `realPart` are too. Numbers
+are compared by their values, with `==` and `<`, however they are written, and
+a number is simplified when it is printed. Only `toDouble` rounds.
 
 Two things differ from the other backends:
 
 - **`exp`, `sin`, `log`, `**` and `pi` are errors**, because their values are
   in general not such numbers. Write e^{iπq} as `cisPi q`, cos(πq) as
   `cosPi q`, and powers with `^`.
-- **A number has at most 4096 terms.** A larger one is an error. The number
-  of terms grows with the denominators of the angles, and can double with
-  every new square root. The angles 1/4 and 1/8 are cheap, and 1/1009 is not.
-  An angle that was converted from a `Double` has a very large denominator, and
-  dividing by a cyclotomic number with such angles is an error.
+- **A numerator or a denominator has at most 4096 terms.** A larger one is an
+  error. The number of terms grows with the denominators of the angles, and
+  can double with every new square root. The angles 1/4 and 1/8 are cheap, and
+  1/1009 is not.
 
-Gates and measurements never divide by such a number, so they work with any
-angle, as long as the number of terms stays below the limit. A state is a vector v
-together with a number s, and stands for v/√s. Gates act on v, and `normalize`
-only sets s to ⟨v|v⟩. States with different s can be added, and the result is
-exact. An inner product does divide by s. After a measurement in a program with
-angles from `Double`s, amplitudes and probabilities can therefore be errors.
-The rounded amplitudes are still available, with `to` of the class
-`Convertible` in `QPP.Semantics`.
+A state or an operator is a matrix u of numbers without division, over one
+denominator d > 0 for all its entries, and stands for u/d. The gates have the
+denominator 1, so a circuit computes with u alone. `normalize` only sets d to
+√⟨u|u⟩, and a state is printed as u with `divided by sqrt(3/4)` below it.
+Nothing is divided, so programs work with any angles, also those that were
+converted from a `Double` and have a very large denominator.
+
+A fraction is not in lowest terms, because these numbers have no greatest
+common divisor to cancel. Fractions with different denominators are added over
+the product of the two. A sum of many unrelated quotients can therefore reach
+the limit: a state with the 8 amplitudes 1/(2 + e^{iπ/8ʲ}) is an error. So can
+the reciprocal of a number that is not real, taken many times in a row, because
+each one multiplies by the conjugate. The rounded amplitudes of a state are
+available with `to` of the class `Convertible` in `QPP.Semantics`.
 
 ### Quantinuum's machines and simulators
 

@@ -13,10 +13,10 @@
 --   all backends have, for its own types of states and operators, so that
 --   programs need no type annotations. @QPP.Semantics.Matrix@ and
 --   @.Statevector@ have floating-point numbers. @.Matrix.Exact@ and
---   @.Statevector.Exact@ are the same with exact numbers, and leave the
---   normalization of states undone ("QPP.Semantics.ExactState"). @.MPS@ has its
---   own rules for operators, because they work on the sites of single qubits and
---   truncate. @.Stabilizer@ is an exercise hole still to be filled.
+--   @.Statevector.Exact@ are the same with exact numbers, whose matrices have
+--   one denominator for all their entries ("QPP.Complex.Exact.Fraction"). @.MPS@
+--   has its own rules for operators, because they work on the sites of single
+--   qubits and truncate. @.Stabilizer@ is an exercise hole still to be filled.
 --
 --   Every backend defines the same names:
 --
@@ -148,13 +148,14 @@ projectWith :: (Semantics o, HasQubits s, HilbertSpace s)
             => (o -> s -> s) -> (s, Outcomes, RNG) -> Nat -> (s, Outcomes, RNG)
 projectWith _ (_, _, []) _ = error "Random numbers exhausted."
 projectWith applyTo (ψ, outcomes, r:rng) k
-  | overlap ψ == 0 = error "The zero vector cannot be measured."
-  | otherwise      = (if outcome == 0 then ψ0 else ψ1, outcome : outcomes, rng)
+  | weight == 0 = error "The zero vector cannot be measured."
+  | otherwise   = (if outcome == 0 then ψ0 else ψ1, outcome : outcomes, rng)
   where
     ψ0        = applyTo (projection (n_qubits ψ) k 0) ψ
     ψ1        = applyTo (projection (n_qubits ψ) k 1) ψ
     overlap φ = realPart (inner ψ φ)
-    outcome   = Bit (realToFrac r * overlap ψ >= overlap ψ0)
+    weight    = overlap ψ
+    outcome   = Bit (realToFrac r * weight >= overlap ψ0)
 
 
 --------------------------------------------------------------------------------

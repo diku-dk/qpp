@@ -3,9 +3,9 @@
 --   They are the linear combinations of roots of unity e^{iπq} over the rational
 --   numbers ℚ, and form a field, the union of the cyclotomic fields ℚ(ζₙ) with
 --   ζₙ = e^{2πi/n}. The amplitudes of circuits whose angles are rational multiples
---   of π are cyclotomic numbers. Here they are added, multiplied, divided,
---   conjugated and compared without rounding. "QPP.Complex.Exact" adds square
---   roots to them.
+--   of π are cyclotomic numbers. Here they are added, multiplied, conjugated
+--   and compared without rounding. "QPP.Complex.Exact" has their quotients and
+--   their square roots.
 --
 --   A number is stored as a map from each q to its coefficient c. Roots of unity
 --   multiply by adding their angles, so numbers multiply as polynomials do. The
@@ -31,7 +31,7 @@
 --   difference of two numbers then has at most 8192, too few for the relation of
 --   a larger prime to make it 0.
 module QPP.Cyclo
-  ( Cyclo, rootOfUnity, asRational, cosines, rounded, size, within
+  ( Cyclo, rootOfUnity, rational, inverse, asRational, coefficients, cosines, rounded, size, within
   ) where
 
 import Data.List (foldl')
@@ -97,31 +97,37 @@ instance Num Cyclo where
   Cyclo a + Cyclo b = collect (Map.toList a ++ Map.toList b)
   Cyclo a * Cyclo b = sumOf [ (p + q, c * d) | (p, c) <- Map.toList a, (q, d) <- Map.toList b ]
   negate (Cyclo a)  = Cyclo (Map.map negate a)
-  fromInteger n     = fromRational (fromInteger n)
+  fromInteger n     = rational (fromInteger n)
   abs               = error "Cyclo: an absolute value need not be a cyclotomic number"
   signum            = error "Cyclo: z/|z| need not be a cyclotomic number"
 
--- | 1/x is found by rationalizing the denominator, as in
---   1/(a + b√2) = (a − b√2) / (a² − 2b²). Let x be in ℚ(ζₙ), let p be a prime
---   that divides n, and m = n/p. The other Galois conjugates of x over the
---   subfield ℚ(ζₘ) have the product y, and x·y is the norm of x in this subfield.
+-- | The rational number c.
+rational :: Rational -> Cyclo
+rational c = sumOf [(0, c)]
+
+-- | 1/x, if it is short enough to write out. It is found by rationalizing the
+--   denominator, as in 1/(a + b√2) = (a − b√2) / (a² − 2b²). Let x be in ℚ(ζₙ),
+--   let p be a prime that divides n, and m = n/p. The other Galois conjugates of
+--   x over the subfield ℚ(ζₘ) have the product y, and x·y is the norm of x in
+--   this subfield.
 --
---   1/x can have up to n/2 terms. This is checked first, because the
---   coefficients of x·y get twice as long in every step: with an angle that
---   was a `Double`, n is about 2^55, and the 55 steps would never end. But x/x
---   is 1 for every x, and that is how a normalized state gets the length 1.
-instance Fractional Cyclo where
-  fromRational c = sumOf [(0, c)]
-  x / y
-    | x == y && y /= 0 = 1
-    | otherwise        = x * recip y
-  recip x@(Cyclo a) = case Map.toList a of
-    []       -> error "Division by zero"
-    [(q, c)] -> sumOf [(-q, 1 / c)]
-    _        -> within (n `div` 2) (y * recip (x * y))
-    where n = 2 * foldr (lcm . denominator) 1 (Map.keys a)
-          m = n `div` maximum (primes n)
-          y = product [ galois k x | k <- [1 + m, 1 + 2*m .. n], gcd k n == 1 ]
+--   1/x can have up to n/2 terms, and for an angle that was a `Double`, n is
+--   about 2^55. We write 1/x out in the fields ℚ(ζₙ) with n <= 128, and for a
+--   single term in every field. It is used to print a quotient: arithmetic
+--   keeps quotients as fractions.
+inverse :: Cyclo -> Maybe Cyclo
+inverse x@(Cyclo a) = case Map.toList a of
+  []                  -> error "Division by zero"
+  [(q, c)]            -> Just (sumOf [(-q, 1 / c)])
+  _ | n `div` 2 <= 64 -> (y *) <$> inverse (x * y)
+    | otherwise       -> Nothing
+  where n = 2 * foldr (lcm . denominator) 1 (Map.keys a)
+        m = n `div` maximum (primes n)
+        y = product [ galois k x | k <- [1 + m, 1 + 2*m .. n], gcd k n == 1 ]
+
+-- | The pairs (q, c) of the normal form Σ c·e^{iπq}.
+coefficients :: Cyclo -> [(Rational, Rational)]
+coefficients (Cyclo a) = Map.toList a
 
 -- | The automorphism of ℚ(ζₙ) that raises the roots of unity to the k'th power,
 --   for a k that is coprime to n. It maps a number to a Galois conjugate.
@@ -153,11 +159,11 @@ cosines (Cyclo a) = Map.toList $ Map.filter (/= 0) $ Map.fromListWith (+)
 --
 --   The terms c·cos(πq) can nearly cancel. The cosines are therefore computed
 --   with more and more bits, until the sum is large beside their errors. That
---   happens for every number but 0, and 0 is recognized before anything is
---   rounded.
+--   happens for every number but 0. A rational number is its own value, so 0 is
+--   recognized before anything is rounded.
 rounded :: Cyclo -> Rational
 rounded x
-  | x == 0    = 0
+  | Just r <- asRational x = r
   | otherwise = head [ v | bits <- iterate (*2) 100, let v = value bits, abs v > scale / 2^(bits - 80) ]
   where
     terms      = cosines x

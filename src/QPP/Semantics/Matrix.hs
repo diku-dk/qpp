@@ -15,7 +15,7 @@ import qualified Numeric.LinearAlgebra as H
 import QPP.Algebra (complex)
 import QPP.Complex
 import QPP.Semantics
-import QPP.Semantics.Matrix.Generic (IsMatrix(..))
+import QPP.Semantics.Matrix.Generic (IsMatrix(..), Rows(..))
 import QPP.Syntax
 import QPP.Util (fromBits, ilog2)
 
@@ -60,6 +60,8 @@ instance Semantics CMat where
 
 instance IsMatrix CMat where
   basis bits = H.assoc (2 ^ length bits, 1) 0 [((fromBits bits, 0), 1)]
+
+instance Rows CMat where
   rows       = H.rows
   inRows d m = H.reshape (H.rows m * H.cols m `div` d) (H.flatten m)
   transpose  = H.tr'
