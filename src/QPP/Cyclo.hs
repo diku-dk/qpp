@@ -1,34 +1,37 @@
--- | Finite sums of phases, Σ c·e^{iπq}, with rational c and q. Mathematicians
---   call them the cyclotomic numbers.
+-- | Cyclotomic numbers: the numbers Σ c·e^{iπq} with rational c and q.
 --
---   They are the amplitudes of circuits whose angles are rational multiples
---   of π. They are added, multiplied, divided, conjugated and compared
---   without rounding. "QPP.Complex.Exact" adds square roots to them.
+--   They are the linear combinations of roots of unity e^{iπq} over the rational
+--   numbers ℚ, and form a field, the union of the cyclotomic fields ℚ(ζₙ) with
+--   ζₙ = e^{2πi/n}. The amplitudes of circuits whose angles are rational multiples
+--   of π are cyclotomic numbers. Here they are added, multiplied, divided,
+--   conjugated and compared without rounding. "QPP.Complex.Exact" adds square
+--   roots to them.
 --
---   A number is stored as its sum: a map from each q to its c. Phases multiply
---   by adding their angles, so numbers multiply as polynomials do. The one
---   difficulty is that a number can be written as a sum in many ways, because
+--   A number is stored as a map from each q to its coefficient c. Roots of unity
+--   multiply by adding their angles, so numbers multiply as polynomials do. The
+--   one difficulty is that the roots of unity are linearly dependent:
 --
---   >  e^{iπ(q+1)} = −e^{iπq}                                 half a turn
---   >  Σ_{d=0}^{p-1} e^{iπ(q + 2d/p)} = 0 for an odd prime p  a regular p-gon
+--   >  e^{iπ(q+1)} = −e^{iπq}
+--   >  Σ_{d=0}^{p-1} e^{iπ(q + 2d/p)} = 0    for every odd prime p
 --
---   `sumOf` uses the first rule to bring q into [0,1), and the second to write
---   the last corner of every p-gon as minus the sum of the others.
+--   `sumOf` uses these relations to bring a number to its normal form. The first
+--   brings q into [0,1). The second replaces the last of its p roots of unity,
+--   the one with the largest `partOf`, by minus the sum of the others.
 --
---   The phases that remain are linearly independent over the rationals, so two
---   numbers are equal exactly when their maps are. To see this, take the
---   angles with denominators that divide n. There are n of them in [0,1), and
---   for each odd prime p that divides n we keep the fraction 1 − 1/p of them.
---   That leaves φ(2n) phases. By the two rules they span all the sums of
---   phases of order 2n, a space of dimension φ(2n), so they are a basis of it.
---   Whether a phase is kept does not depend on n.
+--   The roots of unity that remain are a basis. To see this, take the angles q
+--   whose denominators divide n. There are n of them in [0,1), and for each odd
+--   prime p that divides n we keep the fraction 1 − 1/p of them. That leaves
+--   φ(2n). By the two relations they span ℚ(ζ₂ₙ), whose degree over ℚ is φ(2n),
+--   so they are a basis of this field. Whether a root of unity is kept does not
+--   depend on n. The normal form is therefore unique, and it has only roots of
+--   unity from the smallest cyclotomic field that contains the number.
 --
---   We use the second rule for the primes up to 8192 only, so we need not find
---   the large factors of a denominator. A number has at most 4096 phases. The
---   difference of two numbers then has at most 8192, too few for all corners
---   of a larger polygon, so the rule could not make it 0.
+--   We use the second relation for the primes up to 8192 only, so we need not
+--   find the large factors of a denominator. A number has at most 4096 terms. The
+--   difference of two numbers then has at most 8192, too few for the relation of
+--   a larger prime to make it 0.
 module QPP.Cyclo
-  ( Cyclo, phase, asRational, cosines, rounded, size, within
+  ( Cyclo, rootOfUnity, asRational, cosines, rounded, size, within
   ) where
 
 import Data.List (foldl')
@@ -43,43 +46,43 @@ newtype Cyclo = Cyclo (Map Rational Rational) deriving (Eq, Ord)
 
 
 --------------------------------------------------------------------------------
--- Phases and their sums
+-- Roots of unity and the normal form
 --------------------------------------------------------------------------------
 
--- | The phase e^{iπq}.
-phase :: Rational -> Cyclo
-phase q = sumOf [(q, 1)]
+-- | The root of unity e^{iπq}.
+rootOfUnity :: Rational -> Cyclo
+rootOfUnity q = sumOf [(q, 1)]
 
--- | The number Σ c·e^{iπq} with the pairs (q, c).
+-- | The normal form of the number Σ c·e^{iπq} with the pairs (q, c).
 sumOf :: [(Rational, Rational)] -> Cyclo
-sumOf terms = collect [ halfTurns r c | (q, c) <- terms, r <- corners q ]
+sumOf terms = collect [ inUnitInterval r c | (q, c) <- terms, r <- inBasis q ]
   where
-    corners q     = foldr (concatMap . polygon) [q] (filter odd (primes (denominator q)))
-    halfTurns r c = let n = floor r :: Integer in (r - fromInteger n, if even n then c else -c)
+    inBasis q          = foldr (concatMap . reduceBy) [q] (filter odd (primes (denominator q)))
+    inUnitInterval r c = let n = floor r :: Integer in (r - fromInteger n, if even n then c else -c)
 
--- | The angle q, or the angles of minus the other corners of its p-gon if q is
---   the last corner. A minus sign is half a turn.
-polygon :: Integer -> Rational -> [Rational]
-polygon p q
+-- | The second relation for the prime p. If e^{iπq} is the last of its p roots of
+--   unity, these are the angles of minus the others. A minus sign adds 1.
+reduceBy :: Integer -> Rational -> [Rational]
+reduceBy p q
   | partOf p q < 1 - 1 % p = [q]
   | otherwise              = [ q + 1 + 2 * d % p | d <- [1 .. p-1] ]
 
--- | The same as `sumOf`, for angles that the two rules leave as they are. The
+-- | The same as `sumOf`, for angles that the two relations leave as they are. The
 --   size is checked while the terms are added up, before some of them cancel.
 collect :: [(Rational, Rational)] -> Cyclo
 collect = Cyclo . Map.filter (/= 0) . foldl' add Map.empty
   where add terms (q, c) = within (Map.size terms + 1) (Map.insertWith (+) q c terms)
 
--- | The number of phases in the sum.
+-- | The number of terms in the normal form.
 size :: Cyclo -> Int
 size (Cyclo a) = Map.size a
 
 -- | The one limit on exact numbers. It is checked while a sum is added up,
 --   before a division starts, and when a number gets a new square root.
 within :: Integral n => n -> a -> a
-within phases x
-  | toInteger phases <= limit = x
-  | otherwise = error ("An exact number has more than " ++ show limit ++ " phases. \
+within terms x
+  | toInteger terms <= limit = x
+  | otherwise = error ("An exact number has more than " ++ show limit ++ " terms. \
                        \Use angles with smaller denominators, or fewer square roots.")
 
 limit :: Integer
@@ -95,15 +98,15 @@ instance Num Cyclo where
   Cyclo a * Cyclo b = sumOf [ (p + q, c * d) | (p, c) <- Map.toList a, (q, d) <- Map.toList b ]
   negate (Cyclo a)  = Cyclo (Map.map negate a)
   fromInteger n     = fromRational (fromInteger n)
-  abs               = error "Cyclo: an absolute value need not be a sum of phases"
-  signum            = error "Cyclo: a sign need not be a sum of phases"
+  abs               = error "Cyclo: an absolute value need not be a cyclotomic number"
+  signum            = error "Cyclo: z/|z| need not be a cyclotomic number"
 
 -- | 1/x is found by rationalizing the denominator, as in
---   1/(a + b√2) = (a − b√2) / (a² − 2b²). With n the order of the phases of x
---   and p a prime that divides n, y is the product of the other conjugates of
---   x over the phases of order n/p, and x·y is a sum of those phases.
+--   1/(a + b√2) = (a − b√2) / (a² − 2b²). Let x be in ℚ(ζₙ), let p be a prime
+--   that divides n, and m = n/p. The other Galois conjugates of x over the
+--   subfield ℚ(ζₘ) have the product y, and x·y is the norm of x in this subfield.
 --
---   1/x can have up to n/2 phases. This is checked first, because the
+--   1/x can have up to n/2 terms. This is checked first, because the
 --   coefficients of x·y get twice as long in every step: with an angle that
 --   was a `Double`, n is about 2^55, and the 55 steps would never end. But x/x
 --   is 1 for every x, and that is how a normalized state gets the length 1.
@@ -118,16 +121,15 @@ instance Fractional Cyclo where
     _        -> within (n `div` 2) (y * recip (x * y))
     where n = 2 * foldr (lcm . denominator) 1 (Map.keys a)
           m = n `div` maximum (primes n)
-          y = product [ power k x | k <- [1 + m, 1 + 2*m .. n], gcd k n == 1 ]
+          y = product [ galois k x | k <- [1 + m, 1 + 2*m .. n], gcd k n == 1 ]
 
--- | Raise every phase of a number to the k'th power. For a k without common
---   factors with the orders of the phases this respects + and ×: it is a
---   conjugate of the number.
-power :: Integer -> Cyclo -> Cyclo
-power k (Cyclo a) = sumOf [ (fromInteger k * q, c) | (q, c) <- Map.toList a ]
+-- | The automorphism of ℚ(ζₙ) that raises the roots of unity to the k'th power,
+--   for a k that is coprime to n. It maps a number to a Galois conjugate.
+galois :: Integer -> Cyclo -> Cyclo
+galois k (Cyclo a) = sumOf [ (fromInteger k * q, c) | (q, c) <- Map.toList a ]
 
 -- | The adjoint of a number is its complex conjugate.
-instance HasAdjoint Cyclo where adj = power (-1)
+instance HasAdjoint Cyclo where adj = galois (-1)
 
 -- | The number as a rational, if it is one.
 asRational :: Cyclo -> Maybe Rational

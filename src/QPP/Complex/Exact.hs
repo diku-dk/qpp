@@ -1,11 +1,12 @@
 -- | Exact complex and real numbers with square roots.
 --
---   The amplitudes of a circuit are sums of phases ("QPP.Cyclo"). The length
---   of a state is the square root of such a sum, and it need not be one
---   itself. A number here is therefore a sum of phases, or a + b√d for a real
---   number d > 0 that was built before it. Then a, b and d can have roots too.
+--   The amplitudes of a circuit are cyclotomic numbers ("QPP.Cyclo"). The length
+--   of a state is the square root of a cyclotomic number, and it need not be one
+--   itself. A number here is therefore a cyclotomic number, or a + b√d for a real
+--   number d > 0 that was built before it. Then a, b and d can have roots too:
+--   the numbers are in a tower of quadratic extensions of a cyclotomic field.
 --
---   Numbers of this form are added, multiplied and divided as at school:
+--   In a quadratic extension, numbers are multiplied and divided by the formulas
 --
 --   >  (a + b√d)(x + y√d) = (ax + byd) + (ay + bx)√d
 --   >  1/(a + b√d)        = (a − b√d) / (a² − b²d)
@@ -33,9 +34,9 @@ data ComplexT = Base !Cyclo | Quad !RealT !ComplexT !ComplexT
 -- | A complex number that is equal to its conjugate.
 newtype RealT = Real ComplexT
 
--- | The phase e^{iπq}, and its real part cos(πq).
+-- | The root of unity e^{iπq}, and its real part cos(πq).
 cisPi :: Rational -> ComplexT
-cisPi = Base . phase
+cisPi = Base . rootOfUnity
 
 cosPi :: Rational -> RealT
 cosPi = realPart . cisPi
@@ -91,10 +92,10 @@ spelling (Quad (Real d) a b) (Quad (Real e) x y) = spelling d e <> spelling a x 
 -- | a + b√d, without the root if b is 0, and with the check of its size.
 quad :: RealT -> ComplexT -> ComplexT -> ComplexT
 quad _ a (Base 0) = a
-quad d a b        = within (phases z) z
+quad d a b        = within (count z) z
   where z = Quad d a b
-        phases (Base x)            = size x
-        phases (Quad (Real e) x y) = phases e + phases x + phases y
+        count (Base x)            = size x
+        count (Quad (Real e) x y) = count e + count x + count y
 
 -- | The adjoint of a number is its complex conjugate. The roots are real.
 instance HasAdjoint ComplexT where
@@ -222,8 +223,8 @@ unsupported = error "Exact numbers have sqrt, but not pi, exp, log, ** or the tr
                     \Write e^(iπq) as cisPi q, cos(πq) as cosPi q, and powers with ^."
 
 -- | √n for an integer n > 0. Small prime factors get a root each, so √12 is
---   2√3 and √15 is √3·√5. The root of 2 is the sum of phases 2cos(π/4), which
---   keeps the amplitudes of circuits free of roots.
+--   2√3 and √15 is √3·√5. √2 is the cyclotomic number 2cos(π/4), which
+--   keeps the amplitudes of circuits cyclotomic.
 integerRoot :: Integer -> RealT
 integerRoot n
   | k*k == n  = fromInteger k

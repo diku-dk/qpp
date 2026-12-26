@@ -36,8 +36,8 @@ main = defaultMain $ testGroup "ExactTest"
 -- Numbers
 --------------------------------------------------------------------------------
 
--- | A random sum Σ c·e^{iπq}, as its pairs (q, c). The amplitudes of circuits
---   are such sums.
+-- | A random cyclotomic number Σ c·e^{iπq}, as its pairs (q, c). The amplitudes
+--   of circuits are cyclotomic numbers.
 newtype Sum = Sum [(Rational, Rational)] deriving Show
 
 instance Arbitrary Sum where
@@ -80,10 +80,10 @@ numberTests = testGroup "Numbers"
       in conjoin [ adj (x + y) === adj x + adj y, adj (x * y) === adj x * adj y, adj (adj x) === x ]
   , testProperty "y / x * x == y" $ \s t ->
       let (x, y) = (exact s, exact t) in x /= 0 ==> y / x * x === y
-  , testProperty "phases multiply by adding their angles, modulo 2" $
+  , testProperty "roots of unity multiply by adding their angles, modulo 2" $
       forAll genAngle $ \p -> forAll genAngle $ \q -> forAll (choose (-10^(12::Int), 10^(12::Int))) $ \k ->
         cisPi p * cisPi q === cisPi (p + q + 2 * fromInteger k)
-  , testProperty "the corners of a regular n-gon add to 0" $
+  , testProperty "the n-th roots of unity add to 0" $
       forAll genAngle $ \q -> forAll (choose (2, 40)) $ \n ->
         sum [ cisPi (q + 2 * d % n) | d <- [0 .. n-1] ] === 0
   , testProperty "numbers with different values are different" $ \s t ->
@@ -182,11 +182,11 @@ isNear a b = assertBool (show a ++ " is not " ++ show b) (abs (a - b) <= 1e-15 *
 
 -- | An error has to come soon, too: each case has five seconds.
 limitTests :: TestTree
-limitTests = localOption (mkTimeout 5000000) $ testGroup "The limit of 4096 phases"
-  [ fails "1 / (1 + cisPi (1/8192))" "4096 phases" (1 / (1 + cisPi (1/8192)))
-  , fails "1 / (3 + cisPi 0.1)"      "4096 phases" (1 / (3 + tenth))
-  , fails "a phase with 5760 terms"  "4096 phases" (cisPi (-12673/15015))
-  , fails "the sum of the roots of 13 primes, to the power 13" "4096 phases" $
+limitTests = localOption (mkTimeout 5000000) $ testGroup "The limit of 4096 terms"
+  [ fails "1 / (1 + cisPi (1/8192))" "4096 terms" (1 / (1 + cisPi (1/8192)))
+  , fails "1 / (3 + cisPi 0.1)"      "4096 terms" (1 / (3 + tenth))
+  , fails "a root of unity with 5760 terms" "4096 terms" (cisPi (-12673/15015))
+  , fails "the sum of the roots of 13 primes, to the power 13" "4096 terms" $
       sum (map sqrt [3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43]) ^ (13 :: Int) / (1 :: RealT)
   , testCase "the denominator of an angle is not limited" $ do
       tenth * adj tenth @?= 1
@@ -315,7 +315,7 @@ programTests = small $ testGroup "Programs"
           (ψ, φ)       = (measured samples, measured (map (1 -) samples))
       assertBool "ψ + φ" ((to (ψ .+ φ) :: CMat) ≈≈ (to ψ .+ to φ))
       ψ .+ φ .- φ @?= ψ
-  , fails "an amplitude of such a state" "4096 phases" $
+  , fails "an amplitude of such a state" "4096 terms" $
       let (ψ, _, _) = evalProg coins (ket [0,0]) samples in inner (ket [1,0] .+ ket [0,0]) ψ
   ]
   where

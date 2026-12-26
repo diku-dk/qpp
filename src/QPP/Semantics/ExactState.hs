@@ -1,10 +1,10 @@
 -- | States with exact numbers, which leave the division by their length undone.
 --
 --   To normalize a vector v is to divide it by √s, where s = ⟨v|v⟩. With exact
---   numbers this is the one expensive step of a program: 1/s can have as many
---   phases as the common denominator of the angles, which is about 2^55 for an
---   angle that was a `Double`. A state is therefore a vector v together with the
---   number s, and stands for v/√s.
+--   numbers this is the one expensive step of a program: the cyclotomic number
+--   1/s can have as many terms as the common denominator of the angles, which is
+--   about 2^55 for an angle that was a `Double`. A state is therefore a vector v
+--   together with the number s, and stands for v/√s.
 --
 --   Operators act on v alone, and a measurement compares two numbers that both
 --   have the factor 1/s. So programs never divide by s. Only inner products do.

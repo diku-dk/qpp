@@ -630,10 +630,11 @@ run program bits = evalProgWith (apply . eval) (measureWith apply) program (basi
 ### Exact amplitudes
 
 The angles of `R` and `Phase` are rational multiples of π, so every amplitude
-of a circuit is a finite sum of phases with rational coefficients,
-Σ c·e^{iπq}. The length of a state is the square root of such a sum.
-`QPP.Semantics.Statevector.Exact` and `QPP.Semantics.Matrix.Exact` compute with
-these sums and with square roots, and never round.
+of a circuit is a cyclotomic number: a linear combination Σ c·e^{iπq} of roots
+of unity with rational c and q. The length of a state is the square root of a
+cyclotomic number. `QPP.Semantics.Statevector.Exact` and
+`QPP.Semantics.Matrix.Exact` compute with cyclotomic numbers and with square
+roots, and never round.
 
 ```haskell
 import QPP
@@ -649,7 +650,7 @@ main = do
   print (norm φ == 2 * cosPi (1/8), toDouble (norm φ))    -- (True,1.8477590650225735)
 ```
 
-A real number is a sum of phases that equals its conjugate, or a + b√d with
+A real number is a real cyclotomic number, or a + b√d with
 such numbers a, b and d. So `sqrt` is exact for every number, and `norm`,
 `magnitude` and `realPart` are too. Numbers are compared by their values, with
 `==` and `<`, however they are written. Only `toDouble` rounds.
@@ -659,14 +660,14 @@ Two things differ from the other backends:
 - **`exp`, `sin`, `log`, `**` and `pi` are errors**, because their values are
   in general not such numbers. Write e^{iπq} as `cisPi q`, cos(πq) as
   `cosPi q`, and powers with `^`.
-- **A number has at most 4096 phases.** A larger one is an error. The number
-  of phases grows with the denominators of the angles, and can double with
+- **A number has at most 4096 terms.** A larger one is an error. The number
+  of terms grows with the denominators of the angles, and can double with
   every new square root. The angles 1/4 and 1/8 are cheap, and 1/1009 is not.
   An angle that was converted from a `Double` has a very large denominator, and
-  dividing by a sum of such phases is an error.
+  dividing by a cyclotomic number with such angles is an error.
 
-Gates and measurements never divide by such a sum, so they work with any angle,
-as long as the number of phases stays below the limit. A state is a vector v
+Gates and measurements never divide by such a number, so they work with any
+angle, as long as the number of terms stays below the limit. A state is a vector v
 together with a number s, and stands for v/√s. Gates act on v, and `normalize`
 only sets s to ⟨v|v⟩. States with different s can be added, and the result is
 exact. An inner product does divide by s. After a measurement in a program with
