@@ -23,7 +23,7 @@ actual matrix product — so a convention drifting in the library shows up as a
 number, not as silent rot.
 
 Keys are deliberately outside the cabal build. Typecheck one with
-`cabal exec -- ghc -fno-code -Wall qpp/solutions/week1/QubitsSolution.hs`, run it
+`cabal exec -- ghc -fno-code -Wall solutions/week1/QubitsSolution.hs`, run it
 with `cabal exec -- runghc <file>`.
 
 ## Sheets

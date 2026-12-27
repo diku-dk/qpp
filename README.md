@@ -751,7 +751,7 @@ A backend whose operators form a type in the class `Semantics` of
 to define no more than `QPP.Semantics.Matrix` does.
 
 To have it validated, give `OpT` a `Convertible OpT CMat` instance and add
-the module to `qpp/test/BackendValidation.hs`, which compares each backend it
+the module to `test/BackendValidation.hs`, which compares each backend it
 imports against the dense reference on random operators. The convention is
 spelled out in the header comment of `QPP.Semantics`.
 
@@ -792,28 +792,28 @@ cabal repl lib:qpp           # the library in GHCi
 ## Layout
 
 ```
-qpp/
-  src/QPP/           the library: Syntax, Rewrite, Semantics, the backends, PrettyPrint, Util
-  src/Programs/      example programs: QFT, quantum adder, repeater protocol,
-                     block encodings, QSVT phase sequences
-  exercises/         worked course demos, one executable each
-  problems/          weekly problem sheets: they compile and run, with the
-                     interesting functions left as stubs (see problems/README.md)
-  solutions/         answer keys; not part of the cabal build
-  test/              tasty/QuickCheck suites (see test/README.md)
-  limbo/             parked designs and legacy code; not built
-  attic/             retired code, kept for reference; not built (see attic/README.md)
-  CHANGELOG.md       HQPlayground → QPP module and symbol map
-docs/                notes on block encodings, QSVT and matrix inversion; design notes
+src/QPP/           the library: Syntax, Algebra, Numbers, Semantics with the backends,
+                   UOp, QCirc, Hurg, TypeCheck, Rewrite, PrettyPrint
+src/Programs/      example programs: QFT, quantum adder, repeater protocol,
+                   block encodings, QSVT phase sequences
+exercises/         worked course demos, one executable each
+problems/          weekly problem sheets: they compile and run, with the
+                   interesting functions left as stubs (see problems/README.md)
+solutions/         answer keys; not part of the cabal build
+test/              tasty/QuickCheck suites (see test/README.md)
+latex/             qpp-tikz.sty, the TikZ styles of the printed diagrams, and a gallery of them
+paper/             LaTeX sources of the papers on QOp, on UOp and on the HUGR backend
+python/            emulator.py, which installs and runs Quantinuum's emulator for QPP.Hurg
+docs/              help with the VS Code setup; the settings are in .vscode/
+attic/             retired code, kept for reference; not built (see attic/README.md)
+CHANGELOG.md       the changes of each version, and the HQPlayground → QPP module and symbol map
 ```
 
 ## Coming from HQPlayground
 
 QPP was previously named HQPlayground. The module names changed with the
 rename; the mapping, including moved symbols, is in
-[`qpp/CHANGELOG.md`](qpp/CHANGELOG.md). The rationale for `Id n`, `Phase`,
-rational angles and relative `Permute` indices is in
-[`docs/v2-to-v3-changes.md`](docs/v2-to-v3-changes.md).
+[`CHANGELOG.md`](CHANGELOG.md).
 
 ## Authors and license
 
