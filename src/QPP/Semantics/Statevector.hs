@@ -17,10 +17,10 @@ module QPP.Semantics.Statevector
   ( StateT, OpT, ket, evalOp, apply, applyOp
   , measureProjection, measure1, evalStep, evalProg
   , Action(..), act
-  , module QPP.Complex
+  , module QPP.Numbers.Floating
   ) where
 
-import QPP.Complex
+import QPP.Numbers.Floating
 import QPP.Semantics
 import QPP.Semantics.Matrix (CMat)
 import QPP.Semantics.Matrix.Generic (IsMatrix(..), Rows(..))

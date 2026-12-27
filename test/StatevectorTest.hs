@@ -29,7 +29,7 @@
 module Main where
 
 import QPP
-import QPP.Complex (ComplexT)
+import QPP.Numbers.Floating (ComplexT)
 import QPP.Semantics (Convertible(..))
 import QPP.Semantics.Matrix (CMat)
 import qualified QPP.Semantics.Matrix      as MS

@@ -14,7 +14,7 @@
 --   programs need no type annotations. @QPP.Semantics.Matrix@ and
 --   @.Statevector@ have floating-point numbers. @.Matrix.Exact@ and
 --   @.Statevector.Exact@ are the same with exact numbers, whose matrices have
---   one denominator for all their entries ("QPP.Complex.Exact.Fraction"). @.MPS@
+--   one denominator for all their entries ("QPP.Numbers.Exact.Fraction"). @.MPS@
 --   has its own rules for operators, because they work on the sites of single
 --   qubits and truncate. @.Stabilizer@ is an exercise hole still to be filled.
 --
@@ -54,10 +54,10 @@
 --                 as @acos@ that not every backend has.
 --
 --   The numbers of @.Matrix@, @.Statevector@ and @.MPS@ are the rounded ones of
---   "QPP.Complex", where `RealT` is `Double`. Those of the @.Exact@ backends
---   are the exact ones of "QPP.Complex.Exact", where only @toDouble@ rounds. A
---   program that writes `RealT` for its lengths and probabilities runs on every
---   backend.
+--   "QPP.Numbers.Floating", where `RealT` is `Double`. Those of the @.Exact@
+--   backends are the exact ones of "QPP.Numbers.Exact", where only @toDouble@
+--   rounds. A program that writes `RealT` for its lengths and probabilities
+--   runs on every backend.
 --
 --   Backends also give their @OpT@ an instance of `Convertible` to the
 --   floating-point @CMat@, which is how the test suites compare them against

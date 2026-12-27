@@ -3,10 +3,10 @@
 module QPP.Semantics.Statevector.Exact
   ( StateT, OpT, ket, evalOp, apply, applyOp
   , measureProjection, measure1, evalStep, evalProg
-  , Action(..), module QPP.Complex.Exact
+  , Action(..), module QPP.Numbers.Exact
   ) where
 
-import QPP.Complex.Exact
+import QPP.Numbers.Exact
 import QPP.Semantics
 import QPP.Semantics.Matrix.Exact (CMat)
 import QPP.Semantics.Matrix.Generic (basis)

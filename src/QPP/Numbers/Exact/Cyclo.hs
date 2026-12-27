@@ -4,7 +4,7 @@
 --   numbers ℚ, and form a field, the union of the cyclotomic fields ℚ(ζₙ) with
 --   ζₙ = e^{2πi/n}. The amplitudes of circuits whose angles are rational multiples
 --   of π are cyclotomic numbers. Here they are added, multiplied, conjugated
---   and compared without rounding. "QPP.Complex.Exact" has their quotients and
+--   and compared without rounding. "QPP.Numbers.Exact" has their quotients and
 --   their square roots.
 --
 --   A number is stored as a map from each q to its coefficient c. Roots of unity
@@ -30,7 +30,7 @@
 --   find the large factors of a denominator. A number has at most 4096 terms. The
 --   difference of two numbers then has at most 8192, too few for the relation of
 --   a larger prime to make it 0.
-module QPP.Cyclo
+module QPP.Numbers.Exact.Cyclo
   ( Cyclo, rootOfUnity, rational, inverse, asRational, coefficients, cosines, rounded, size, within
   ) where
 

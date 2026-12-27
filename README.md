@@ -585,19 +585,22 @@ realPart, imagPart, magnitude :: ComplexT -> RealT
 toDouble  :: RealT -> Double                         -- for printing, and for functions such as acos
 ```
 
-The exact backends take them from `QPP.Complex.Exact`, and the others from
-`QPP.Complex`, where `RealT` is `Double` and `ComplexT` is `Complex Double`. A
-program that is to run on all of them writes `RealT`, not `Double`, for its
-lengths and probabilities. Do not import `Data.Complex` beside a backend: its
-names would clash with the exact ones.
+The exact backends take them from `QPP.Numbers.Exact`, and the others from
+`QPP.Numbers.Floating`, where `RealT` is `Double` and `ComplexT` is
+`Complex Double`. A program that is to run on all of them writes `RealT`, not
+`Double`, for its lengths and probabilities. Do not import `Data.Complex`
+beside a backend: its names would clash with the exact ones.
 
 ### How the modules fit together
 
 Everything that evaluates programs is in `src/QPP/Semantics.hs` and the folder
-`src/QPP/Semantics/`. The classes are in `QPP.Algebra`, and the numbers in
-`QPP.Complex` and `QPP.Complex.Exact`. An exact number is a fraction:
-`QPP.Complex.Exact.Radical` has the numerators and denominators, and
-`QPP.Complex.Exact.Fraction` the rules for fractions of numbers and of matrices.
+`src/QPP/Semantics/`. The classes are in `QPP.Algebra`, and the numbers in the
+folder `src/QPP/Numbers/`: `QPP.Numbers.Floating` has the floating-point ones
+and `QPP.Numbers.Exact` the exact ones. An exact number is a fraction, built in
+three modules under `QPP.Numbers.Exact`: `Cyclo` has the cyclotomic numbers,
+`Radical` adds square roots to them, which gives the numerators and
+denominators, and `Fraction` has the rules for fractions of numbers and of
+matrices.
 
 | Module | Contents |
 |---|---|
@@ -617,7 +620,7 @@ numbers that no backend has:
 
 ```haskell
 import QPP
-import QPP.Complex (Complex)
+import QPP.Numbers.Floating (Complex)
 import QPP.Semantics
 import QPP.Semantics.Matrix.Generic (Matrix, basis)
 

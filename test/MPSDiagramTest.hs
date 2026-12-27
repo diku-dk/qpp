@@ -14,7 +14,7 @@ import qualified Data.Vector as V
 import qualified Numeric.LinearAlgebra as H
 
 import QPP
-import QPP.Complex
+import QPP.Numbers.Floating
 import qualified QPP.PrettyPrint.MPS as D
 import qualified QPP.Semantics.MPS as MPS
 

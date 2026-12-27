@@ -23,13 +23,13 @@ functions in a HUGR file, `showGuppy` as a Python module for guppy, and
 `QPP.Semantics.Matrix.Exact` and `QPP.Semantics.Statevector.Exact` are the
 matrix and the state-vector backend without rounding. Their amplitudes are built
 from cyclotomic numbers, Σ c·e^{iπq} with rational c and q (the new module
-`QPP.Cyclo`), and from square roots of positive real numbers. A number is a
-fraction of two of these (the new module `QPP.Complex.Exact`), and a state or
-an operator is a matrix of them over one denominator. So no quotient is
-written out, and normalizing a state changes its denominator only. Two numbers,
-states or operators are equal exactly when `==` says so. They have the names of
-the other backends, so a program changes to them with one import line. The
-README section "Exact amplitudes" lists what differs.
+`QPP.Numbers.Exact.Cyclo`), and from square roots of positive real numbers. A
+number is a fraction of two of these (the new module `QPP.Numbers.Exact`), and
+a state or an operator is a matrix of them over one denominator. So no quotient
+is written out, and normalizing a state changes its denominator only. Two
+numbers, states or operators are equal exactly when `==` says so. They have the
+names of the other backends, so a program changes to them with one import line.
+The README section "Exact amplitudes" lists what differs.
 
 To make this possible, the numbers now come with the backend and not with the
 syntax. Every backend exports `ComplexT`, `RealT`, `:+`, `realPart`,
@@ -37,7 +37,7 @@ syntax. Every backend exports `ComplexT`, `RealT`, `:+`, `realPart`,
 
 | What | Before | Now |
 |---|---|---|
-| `ComplexT`, `RealT` | exported by `QPP` | exported by each backend. Code without a backend imports them from the new module `QPP.Complex` |
+| `ComplexT`, `RealT` | exported by `QPP` | exported by each backend. Code without a backend imports them from the new module `QPP.Numbers.Floating` |
 | `:+`, `realPart`, `imagPart`, `magnitude` | from `Data.Complex` | also exported by each backend. A program that imports `Data.Complex` still compiles with the floating-point backends, but its names clash with those of the exact one |
 | e^{iπq} | `cisPi` of `QPP.MPS` | `cisPi`, exported by each backend |
 | The complex conjugate | `conjugate` of `Data.Complex` | also `adj` |

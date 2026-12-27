@@ -1,7 +1,7 @@
 {-# LANGUAGE OverloadedLists #-}
 module Main where 
 import QPP
-import QPP.Complex (ComplexT)
+import QPP.Numbers.Floating (ComplexT)
 import Programs.Qubitization
 import Data.Poly
 

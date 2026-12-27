@@ -1,5 +1,5 @@
--- | The exact numbers ("QPP.Cyclo" and "QPP.Complex.Exact") and the exact
---   semantics ("QPP.Semantics.Statevector.Exact" and
+-- | The exact numbers ("QPP.Numbers.Exact" and the modules under it) and the
+--   exact semantics ("QPP.Semantics.Statevector.Exact" and
 --   "QPP.Semantics.Matrix.Exact").
 --
 --   The laws of arithmetic and the identities between circuits are checked
@@ -13,9 +13,9 @@ import QPP
 import QPP.Semantics (Convertible(..), gate, identity)
 import QPP.Semantics.Statevector.Exact
 import QPP.Semantics.Matrix (CMat)
-import qualified QPP.Complex as Rounded
-import QPP.Complex.Exact.Fraction (Fraction(..))
-import QPP.Complex.Exact.Radical (Radical(..))
+import qualified QPP.Numbers.Floating as Rounded
+import QPP.Numbers.Exact.Fraction (Fraction(..))
+import QPP.Numbers.Exact.Radical (Radical(..))
 import qualified QPP.Semantics.Matrix.Exact as MSX
 import qualified QPP.Semantics.Matrix.Generic as Generic
 import qualified QPP.Semantics.Statevector as SV

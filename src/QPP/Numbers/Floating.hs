@@ -2,8 +2,8 @@
 --
 --   A backend brings its own numbers. The matrix, state-vector and MPS
 --   semantics re-export this module, and the exact semantics re-export
---   "QPP.Complex.Exact", which defines the same names for exact numbers.
-module QPP.Complex
+--   "QPP.Numbers.Exact", which defines the same names for exact numbers.
+module QPP.Numbers.Floating
   ( ComplexT, RealT, Complex((:+)), realPart, imagPart, magnitude
   , cisPi, cosPi, toDouble
   ) where

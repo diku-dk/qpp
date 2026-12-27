@@ -69,12 +69,12 @@ library
       -- QOp program transformations for optimization and analysis:
       QPP.Rewrite
       QPP.Util
-      -- The numbers of the backends, rounded and exact:
-      QPP.Complex
-      QPP.Complex.Exact
-      QPP.Complex.Exact.Fraction
-      QPP.Complex.Exact.Radical
-      QPP.Cyclo
+      -- The numbers of the backends, floating-point and exact:
+      QPP.Numbers.Floating
+      QPP.Numbers.Exact
+      QPP.Numbers.Exact.Cyclo
+      QPP.Numbers.Exact.Radical
+      QPP.Numbers.Exact.Fraction
       -- What operators, measurements and programs mean, for any numbers:
       QPP.Semantics
       -- Operators as matrices:

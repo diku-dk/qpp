@@ -48,7 +48,7 @@ import Data.Complex (phase)
 import qualified Data.Vector as V
 import Numeric (showFFloat)
 import Numeric.LinearAlgebra (atIndex, cols, rows)
-import QPP.Complex (ComplexT, Complex ((:+)), magnitude)
+import QPP.Numbers.Floating (ComplexT, Complex ((:+)), magnitude)
 import QPP.Semantics.MPS.State (MPS (..), Site (..))
 
 -- | One row of a diagram.

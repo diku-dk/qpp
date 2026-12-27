@@ -18,7 +18,7 @@
 module Main where
 
 import QPP
-import QPP.Complex
+import QPP.Numbers.Floating
 import QPP.Util (fromBits)
 import qualified QPP.Semantics.Matrix      as MS
 import qualified QPP.Semantics.MPS         as MPS

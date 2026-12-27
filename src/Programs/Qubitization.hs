@@ -1,7 +1,7 @@
 module Programs.Qubitization where
 
 import QPP
-import QPP.Complex
+import QPP.Numbers.Floating
 import Programs.RootFinding
 
 import Data.Complex (polar)

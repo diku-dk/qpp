@@ -4,19 +4,19 @@
 --   roots, and one denominator d > 0 for all its entries. A state is a column
 --   of such a matrix. The gates have the denominator 1, so a circuit computes
 --   with u alone, and to normalize a state is to replace d by √⟨u|u⟩. Nothing
---   is divided: see "QPP.Complex.Exact.Fraction".
+--   is divided: see "QPP.Numbers.Exact.Fraction".
 module QPP.Semantics.Matrix.Exact
   ( StateT, OpT, ket, evalOp, apply, applyOp
   , measureProjection, measure1, evalStep, evalProg
-  , CMat, module QPP.Complex.Exact
+  , CMat, module QPP.Numbers.Exact
   ) where
 
 import qualified Data.Complex as Double
 import qualified Data.Vector as V
 import qualified Numeric.LinearAlgebra as H
-import QPP.Complex.Exact
-import QPP.Complex.Exact.Fraction
-import QPP.Complex.Exact.Radical
+import QPP.Numbers.Exact
+import QPP.Numbers.Exact.Fraction
+import QPP.Numbers.Exact.Radical
 import QPP.Semantics
 import qualified QPP.Semantics.Matrix as Double (CMat, SparseMat)
 import QPP.Semantics.Matrix.Generic

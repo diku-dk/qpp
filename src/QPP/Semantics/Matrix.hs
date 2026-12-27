@@ -7,13 +7,13 @@ module QPP.Semantics.Matrix
   ( StateT, OpT, ket, evalOp, apply, applyOp
   , measureProjection, measure1, evalStep, evalProg
   , CMat, CVec, RMat, SparseMat(..), sparseMat
-  , module QPP.Complex
+  , module QPP.Numbers.Floating
   ) where
 
 import Numeric.LinearAlgebra ((><), (?), kronecker, atIndex)
 import qualified Numeric.LinearAlgebra as H
 import QPP.Algebra (complex)
-import QPP.Complex
+import QPP.Numbers.Floating
 import QPP.Semantics
 import QPP.Semantics.Matrix.Generic (IsMatrix(..), Rows(..))
 import QPP.Syntax

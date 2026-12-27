@@ -17,7 +17,7 @@ import qualified Data.Vector as V
 import Data.Vector ((!), (//))
 import Data.List (foldl')
 import QPP.Syntax
-import QPP.Complex
+import QPP.Numbers.Floating
 import QPP.Semantics.Matrix (CMat, CVec)
 import QPP.Semantics.MPS.State hiding (step)   -- `step` names the local sampling steps here
 

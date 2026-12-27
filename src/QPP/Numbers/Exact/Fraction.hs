@@ -8,17 +8,17 @@
 --   has D terms, and D is about 2^55 for an angle that was a `Double`. So a
 --   quotient is kept as a fraction, as a rational number is a fraction of two
 --   integers. Unlike that one, it is not in lowest terms: the numbers of
---   "QPP.Complex.Exact.Radical" have no greatest common divisor to cancel.
+--   "QPP.Numbers.Exact.Radical" have no greatest common divisor to cancel.
 --
 --   The numerator u is a number, or a whole matrix. All entries of a matrix
 --   then have the one denominator d. A gate changes u only, and to normalize a
 --   state is to replace d by √⟨u|u⟩.
-module QPP.Complex.Exact.Fraction
+module QPP.Numbers.Exact.Fraction
   ( Fraction(..), Module(..), common, linear, bilinear, jointly ) where
 
 import QPP.Algebra (HasAdjoint(..), HasQubits(..))
-import QPP.Complex.Exact.Radical
-import QPP.Cyclo (asRational, rational)
+import QPP.Numbers.Exact.Cyclo (asRational, rational)
+import QPP.Numbers.Exact.Radical
 
 -- | The fraction u/d, with d > 0. Only the type of the numerator varies: the
 --   denominator is always a number, also when u is a matrix. The fields are

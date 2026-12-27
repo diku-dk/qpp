@@ -66,12 +66,12 @@ module QPP.Semantics.MPS
     -- Diagrams of sites and stored states, from "QPP.PrettyPrint.MPS"
   , DiagramRow(..), showTikZRows, showTikZSites, showTikZMPS, showTikZAutomaton
     -- The numbers of the amplitudes
-  , module QPP.Complex
+  , module QPP.Numbers.Floating
   ) where
 
 import qualified Data.Set as S
 import QPP.Syntax
-import QPP.Complex
+import QPP.Numbers.Floating
 import QPP.Util
 import QPP.Semantics hiding (gate)
 import QPP.Semantics.Matrix (CMat)

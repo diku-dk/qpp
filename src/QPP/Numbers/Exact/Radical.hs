@@ -1,31 +1,32 @@
 -- | Cyclotomic numbers with square roots: the numerators and denominators of
 --   the exact numbers.
 --
---   The amplitudes of a circuit are cyclotomic numbers ("QPP.Cyclo"). The length
---   of a state is the square root of a cyclotomic number, and it need not be one
---   itself. A `Radical` is therefore a cyclotomic number, or a + b√d for a real
---   number d > 0 that was built before it. Then a, b and d can have roots too:
---   the numbers are in a tower of quadratic extensions of a cyclotomic field.
+--   The amplitudes of a circuit are cyclotomic numbers
+--   ("QPP.Numbers.Exact.Cyclo"). The length of a state is the square root of a
+--   cyclotomic number, and it need not be one itself. A `Radical` is therefore
+--   a cyclotomic number, or a + b√d for a real number d > 0 that was built
+--   before it. Then a, b and d can have roots too: the numbers are in a tower
+--   of quadratic extensions of a cyclotomic field.
 --
 --   In a quadratic extension, numbers are multiplied by the formula
 --
 --   >  (a + b√d)(x + y√d) = (ax + byd) + (ay + bx)√d
 --
 --   The numbers here are added and multiplied, and not divided: they form a
---   ring. Their quotients are the fractions of "QPP.Complex.Exact.Fraction".
+--   ring. Their quotients are the fractions of "QPP.Numbers.Exact.Fraction".
 --
 --   A number can be written in several ways, as √2·√3 and √6. We leave them as
 --   they are. `==` compares how two numbers are written, and `isZero` and
 --   `value` say what a number is.
-module QPP.Complex.Exact.Radical
+module QPP.Numbers.Exact.Radical
   ( Radical(..), times, re, im, count, isZero, value, root, reciprocal, leading
   , rationals, content
   ) where
 
 import Data.List (intercalate)
 import Data.Ratio ((%), numerator, denominator)
-import QPP.Cyclo
 import QPP.Algebra (HasAdjoint(..))
+import QPP.Numbers.Exact.Cyclo
 
 -- | @Quad d a b@ is a + b√d. The derived order is that of expressions, not of
 --   values. It compares the radicand first, so an expression comes after every

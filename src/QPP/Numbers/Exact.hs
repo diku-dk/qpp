@@ -1,26 +1,26 @@
 -- | Exact complex and real numbers with square roots.
 --
 --   A number is a fraction u/d of two cyclotomic numbers with square roots, with
---   d > 0. "QPP.Complex.Exact.Radical" has the numbers u and d, which are added
---   and multiplied, and "QPP.Complex.Exact.Fraction" has the rules for their
+--   d > 0. "QPP.Numbers.Exact.Radical" has the numbers u and d, which are added
+--   and multiplied, and "QPP.Numbers.Exact.Fraction" has the rules for their
 --   fractions. Here they become the numbers of a backend: this module defines
---   the same names as "QPP.Complex", its floating-point counterpart.
+--   the same names as "QPP.Numbers.Floating", its floating-point counterpart.
 --
 --   Arithmetic leaves a number as it is. It is simplified when it is printed
 --   (see `Show`), and two numbers are compared by their values, however they
 --   are written. Only `toDouble` rounds.
-module QPP.Complex.Exact
+module QPP.Numbers.Exact
   ( ComplexT, RealT, pattern (:+), realPart, imagPart, magnitude
   , cisPi, cosPi, toDouble, realValue
   ) where
 
 import Data.List (minimumBy)
 import Data.Ord (comparing)
-import QPP.Cyclo (rational, rootOfUnity)
 import QPP.Algebra (HasAdjoint(..))
 import qualified QPP.Algebra as Algebra
-import QPP.Complex.Exact.Fraction
-import QPP.Complex.Exact.Radical
+import QPP.Numbers.Exact.Cyclo (rational, rootOfUnity)
+import QPP.Numbers.Exact.Fraction
+import QPP.Numbers.Exact.Radical
 
 type ComplexT = Fraction Radical
 

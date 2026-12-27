@@ -73,7 +73,7 @@ import qualified Data.Vector.Generic as G
 import Data.Bits (shiftL, testBit, (.|.))
 import Data.List (foldl')
 import QPP.Syntax
-import QPP.Complex
+import QPP.Numbers.Floating
 import QPP.Util
 import QPP.Semantics hiding (tol, gate)   -- this module's `tol` is the EvalCfg field
 import QPP.Semantics.Matrix (CMat, CVec, SparseMat(..), sparseMat)

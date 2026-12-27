@@ -2,7 +2,7 @@
 module Main where
 
 import QPP
-import QPP.Complex (ComplexT)
+import QPP.Numbers.Floating (ComplexT)
 import QPP.Util (padToPowerOf2)
 import QPP.Semantics (Convertible(..))
 import Programs.MatrixPreparation

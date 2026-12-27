@@ -1,6 +1,6 @@
 module QPP.PrettyPrint.Matrix where
 
-import QPP.Complex(ComplexT, RealT)
+import QPP.Numbers.Floating(ComplexT, RealT)
 import QPP.Semantics(Convertible(..))
 import QPP.Semantics.Matrix(CMat,RMat,SparseMat(..))
 import QPP.Util(toBits', integerlog2)

@@ -3,7 +3,7 @@ module Main where
 
 import QPP
 import QPP.Util (permInvert)
-import QPP.Complex (ComplexT)
+import QPP.Numbers.Floating (ComplexT)
 import QPP.Semantics (Convertible(..), eval, evalProgWith, identity, measureWith)
 import QPP.Semantics.Matrix.Generic (Matrix(..), basis)
 import QPP.Semantics.Statevector (Action, act)
